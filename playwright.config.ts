@@ -7,7 +7,6 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   workers: 4,
-  // WebKit on Windows needs about 15 ms for each database row, far more than on an iPhone.
   timeout: 120_000,
   expect: { timeout: 15_000 },
   reporter: [['list']],
@@ -24,6 +23,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Pixel 7'] } },
-    { name: 'webkit', use: { ...devices['iPhone 14'] } },
+    // WebKit on Windows needs about 15 ms for each database row, far more than on an iPhone.
+    { name: 'webkit', use: { ...devices['iPhone 14'] }, timeout: 240_000, expect: { timeout: 45_000 } },
   ],
 })

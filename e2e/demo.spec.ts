@@ -1,31 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { expectNoOverflow, startDemo, watch } from './helpers'
+import { expectNoOverflow, goTo, SCREENS, startDemo, watch } from './helpers'
 
 test.use({ serviceWorkers: 'block' })
-
-const SCREENS = [
-  { path: '', heading: 'Overview' },
-  { path: 'reports/range', heading: 'Time in range' },
-  { path: 'reports/agp', heading: 'Typical day (AGP)' },
-  { path: 'reports/statistics', heading: 'Statistics' },
-  { path: 'reports/days', heading: 'Daily profiles' },
-  { path: 'reports/overlay', heading: 'Days on top of each other' },
-  { path: 'reports/heatmap', heading: 'Hours and days' },
-  { path: 'reports/trends', heading: 'Trends' },
-  { path: 'reports/episodes', heading: 'Lows and highs' },
-  { path: 'reports/insulin', heading: 'Insulin' },
-  { path: 'reports/meals', heading: 'Meals' },
-  { path: 'compare', heading: 'Compare' },
-  { path: 'more', heading: 'More' },
-  { path: 'connections', heading: 'Connections' },
-  { path: 'connections/new', heading: 'Connect Nightscout' },
-  { path: 'connections/file', heading: 'Import a file' },
-  { path: 'context', heading: 'Health context' },
-  { path: 'settings', heading: 'Settings' },
-  { path: 'print', heading: 'Report for a clinic visit' },
-]
-
-const goTo = (path: string): string => `/#/${path}`
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`every screen works with demo data, ${scheme}`, async ({ page }, info) => {
@@ -124,6 +100,8 @@ test('the printed report states its targets and leaves out name and health conte
   await page.goto('/#/print')
   const report = page.locator('article')
   await expect(report.getByText(/Target range 3\.9–10\.0 mmol\/L/)).toBeVisible()
+  await expect(report.getByText(/newest glucose value is from/)).toBeVisible()
+  await expect(report.getByText(/discussed with the care team/)).toBeVisible()
   await expect(report.getByText('Illness')).toHaveCount(0)
   await page.getByRole('checkbox', { name: /Include health context/ }).check()
   await expect(report.getByText(/Illness/)).toBeVisible()

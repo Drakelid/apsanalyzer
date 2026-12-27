@@ -6,6 +6,30 @@ export const TOKEN = 'reader-0123456789abcdef'
 const MINUTE = 60_000
 const DAY = 86_400_000
 
+export const SCREENS = [
+  { path: '', heading: 'Overview' },
+  { path: 'reports/range', heading: 'Time in range' },
+  { path: 'reports/agp', heading: 'Typical day (AGP)' },
+  { path: 'reports/statistics', heading: 'Statistics' },
+  { path: 'reports/days', heading: 'Daily profiles' },
+  { path: 'reports/overlay', heading: 'Days on top of each other' },
+  { path: 'reports/heatmap', heading: 'Hours and days' },
+  { path: 'reports/trends', heading: 'Trends' },
+  { path: 'reports/episodes', heading: 'Lows and highs' },
+  { path: 'reports/insulin', heading: 'Insulin' },
+  { path: 'reports/meals', heading: 'Meals' },
+  { path: 'compare', heading: 'Compare' },
+  { path: 'more', heading: 'More' },
+  { path: 'connections', heading: 'Connections' },
+  { path: 'connections/new', heading: 'Connect Nightscout' },
+  { path: 'connections/file', heading: 'Import a file' },
+  { path: 'context', heading: 'Health context' },
+  { path: 'settings', heading: 'Settings' },
+  { path: 'print', heading: 'Report for a clinic visit' },
+]
+
+export const goTo = (path: string): string => `/#/${path}`
+
 /** Collects everything that should never happen while a page is used. */
 export function watch(page: Page): { readonly errors: string[]; readonly hosts: Set<string>; readonly methods: Set<string> } {
   const seen = { errors: [] as string[], hosts: new Set<string>(), methods: new Set<string>() }

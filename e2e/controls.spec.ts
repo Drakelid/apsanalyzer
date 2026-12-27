@@ -19,7 +19,7 @@ async function expectResults(page: Page): Promise<void> {
 
 test('a control keeps focus while its results load', async ({ page }) => {
   await startDemo(page)
-  const month = page.getByRole('button', { name: '30 days' })
+  const month = page.getByRole('group', { name: 'Days to show' }).getByRole('button', { name: '30' })
   await month.focus()
   await page.keyboard.press('Enter')
   await expectResults(page)
@@ -83,6 +83,26 @@ test('a touched value stays readable after the finger is lifted', async ({ page 
   const chart = page.locator('figure.chart').first()
   await chart.getByRole('img').tap()
   await expect(chart.locator('.readout strong')).toBeVisible()
+})
+
+test('a square in the heatmap leads to its day', async ({ page }) => {
+  await startDemo(page)
+  await page.goto('/#/reports/heatmap')
+  await expectResults(page)
+  await expect(page.getByText(/Sensor coverage \d+%/)).toBeVisible()
+  await page.locator('figure.chart rect[class^="dot-"]').first().click()
+  await page.getByRole('link', { name: 'Open the day' }).click()
+  await expect(page.getByRole('img', { name: 'Glucose through the day' })).toBeVisible()
+})
+
+test('daily profiles form a calendar with a link for each day', async ({ page }) => {
+  await startDemo(page)
+  await page.goto('/#/reports/days')
+  await expectResults(page)
+  const days = page.locator('.calendar a')
+  await expect(days).toHaveCount(14)
+  await days.first().click()
+  await expect(page.getByRole('img', { name: 'Glucose through the day' })).toBeVisible()
 })
 
 test('the day lists its carbs and boluses', async ({ page }) => {

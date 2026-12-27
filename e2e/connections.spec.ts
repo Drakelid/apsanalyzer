@@ -14,7 +14,7 @@ async function openForm(page: Page): Promise<void> {
 async function fillForm(page: Page, token = TOKEN): Promise<void> {
   await page.getByLabel('Address of your Nightscout site').fill(SITE)
   await page.getByLabel('Access token').fill(token)
-  await page.getByRole('button', { name: 'Test and save' }).click()
+  await page.getByRole('button', { name: 'Test the connection' }).click()
 }
 
 test('connects to Nightscout, imports the history and never writes', async ({ page, context }) => {
@@ -25,8 +25,16 @@ test('connects to Nightscout, imports the history and never writes', async ({ pa
   await openForm(page)
   await fillForm(page)
   await expect(page.getByText('The connection works, with notes')).toBeVisible()
-  await page.getByRole('button', { name: 'Save anyway' }).click()
-  await expect(page.getByText(/Synced 0 min ago/)).toBeVisible()
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+
+  await page.getByRole('link', { name: /Nightscout.*records/ }).click()
+  await page.getByLabel('Name of this connection').fill('My site')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'My site' })).toBeVisible()
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await expect(page.getByText(/Paused, last synced/)).toBeVisible()
+
   await page.goto('/#/')
   await expect(page.getByText('in range', { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Key figures' })).toBeVisible()
@@ -41,7 +49,7 @@ test('does not store the token in readable form', async ({ page, context }) => {
   await serveNightscout(context, nightscoutData(Date.now()), true)
   await openForm(page)
   await fillForm(page)
-  await page.getByRole('button', { name: 'Save anyway' }).click()
+  await page.getByRole('button', { name: 'Save and sync' }).click()
   await expect(page.getByText(/Synced/)).toBeVisible()
   const stored = await page.evaluate(async () => {
     const open = indexedDB.open('aps-analyzer')
@@ -76,7 +84,7 @@ test('reports a wrong token, and refuses an address without https', async ({ pag
   await fillForm(page, 'wrong-token')
   await expect(page.getByText(/The access token was not accepted/)).toBeVisible()
   await page.getByLabel('Address of your Nightscout site').fill('http://nightscout.example.test')
-  await page.getByRole('button', { name: 'Test and save' }).click()
+  await page.getByRole('button', { name: 'Test the connection' }).click()
   await expect(page.getByText('It must start with https://.', { exact: false }).first()).toBeVisible()
 })
 
