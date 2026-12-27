@@ -1,0 +1,210 @@
+import { useState } from 'react'
+import { addConnection, DEFAULT_IMPORT_DAYS, editConnection, isSameSite, type ConnectionDraft } from '../../data/connections'
+import { getConnector } from '../../data/connectors/registry'
+import type { TestReport } from '../../data/connectors/types'
+import type { Connection } from '../../data/db'
+import { normalizeUrl } from '../../data/nightscout/client'
+import { readToken } from '../../data/secrets'
+import { removeConnection } from '../../data/sync'
+import { ConfirmButton } from '../components/ConfirmButton'
+import { CorsHelp, TestResult } from '../components/ConnectionTest'
+import { Checkbox, Field, Notice, Screen, Section, Select } from '../components/ui'
+import { dataChanged } from '../state/analysis'
+import { db, useConnections } from '../state/database'
+import { navigate } from '../state/router'
+import { syncNow, useSyncStatus } from '../state/sync'
+import { statusText } from '../text/connections'
+
+interface ConnectionScreenProps {
+  /** Null for a new connection. */
+  readonly id: string | null
+}
+
+export function ConnectionScreen({ id }: ConnectionScreenProps) {
+  const connections = useConnections()
+  if (connections === undefined) return null
+  if (id === null) {
+    return <Screen title="Connect Nightscout"><NightscoutForm connection={null} /></Screen>
+  }
+  const connection = connections.find((c) => c.id === id)
+  if (connection === undefined) {
+    return <Screen title="Connection not found"><p><a href="#/connections">Back to Connections</a></p></Screen>
+  }
+  return <ExistingConnection connection={connection} />
+}
+
+function ExistingConnection({ connection }: { readonly connection: Connection }) {
+  const { needsToken, progress } = useSyncStatus()
+  const isSyncing = progress[connection.id] !== undefined
+  const canSync = connection.connectorId !== 'file' && !connection.isDraft
+  const togglePause = async (): Promise<void> => {
+    await db.connections.update(connection.id, { isPaused: !connection.isPaused })
+    if (connection.isPaused) void syncNow({ ...connection, isPaused: false })
+  }
+  const remove = async (keepData: boolean): Promise<void> => {
+    await removeConnection(db, connection.id, keepData)
+    dataChanged()
+    navigate('connections')
+  }
+  return (
+    <Screen title={connection.name} intro={statusText(connection, Date.now())}>
+      {needsToken.includes(connection.id) && (
+        <Notice kind="note"><p>The access token is not stored in this browser. Enter it again below.</p></Notice>
+      )}
+      {connection.skipped > 0 && (
+        <p className="small muted">{connection.skipped} records could not be read and were left out.</p>
+      )}
+      {canSync && (
+        <div className="row">
+          {!connection.isPaused && (
+            <button type="button" disabled={isSyncing} onClick={() => void syncNow(connection)}>
+              {isSyncing ? 'Syncing…' : 'Sync now'}
+            </button>
+          )}
+          {(!connection.isPaused || connection.connectorId === 'demo' || connection.url !== '') && (
+            <button type="button" onClick={() => void togglePause()}>{connection.isPaused ? 'Resume' : 'Pause'}</button>
+          )}
+        </div>
+      )}
+      {connection.connectorId === 'nightscout' && <NightscoutForm connection={connection} />}
+      {connection.connectorId === 'file' && <p><a href="#/connections/file">Import another file</a></p>}
+      <Section title="Remove">
+        {connection.connectorId === 'nightscout' && (
+          <div className="stack">
+            <p>You can remove the address and token and keep the data that has been imported.</p>
+            <ConfirmButton
+              label="Remove access, keep data"
+              question="The address and access token are deleted from this browser. The data stays, but is no longer updated."
+              confirmLabel="Remove access"
+              onConfirm={() => void remove(true)}
+            />
+          </div>
+        )}
+        <ConfirmButton
+          label="Remove connection and its data"
+          question={`All data from ${connection.name} is deleted from this browser. The source itself is not changed.`}
+          confirmLabel="Delete"
+          onConfirm={() => void remove(false)}
+        />
+      </Section>
+    </Screen>
+  )
+}
+
+const IMPORT_OPTIONS = [30, 90, 180, 365].map((days) => ({ value: String(days), label: `${days} days` }))
+
+interface NightscoutFormProps {
+  readonly connection: Connection | null
+}
+
+function NightscoutForm({ connection }: NightscoutFormProps) {
+  const [name, setName] = useState(connection?.name ?? 'Nightscout')
+  const [url, setUrl] = useState(connection?.url ?? '')
+  const [token, setToken] = useState('')
+  const [savesToken, setSavesToken] = useState(connection?.savesToken ?? true)
+  const [importDays, setImportDays] = useState(String(connection?.importDays ?? DEFAULT_IMPORT_DAYS))
+  const [isBusy, setIsBusy] = useState(false)
+  const [report, setReport] = useState<TestReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  /** A test says nothing about values that were changed after it. */
+  const change = <T,>(set: (value: T) => void) => (value: T): void => {
+    set(value)
+    setReport(null)
+    setError(null)
+  }
+
+  const draft = (isDraft: boolean): ConnectionDraft => ({
+    connectorId: 'nightscout',
+    name: name.trim() || 'Nightscout',
+    url, token, savesToken, isDraft,
+    importDays: Number(importDays),
+  })
+
+  const save = async (isDraft: boolean): Promise<void> => {
+    const now = Date.now()
+    let saved = connection
+    if (connection === null) saved = await addConnection(db, draft(isDraft), now)
+    else await editConnection(db, connection, draft(isDraft))
+    dataChanged()
+    navigate('connections')
+    const current = saved === null ? undefined : await db.connections.get(saved.id)
+    if (!isDraft && current !== undefined) void syncNow(current)
+  }
+
+  /** One thing at a time, and a failure is always shown. */
+  const attempt = async (action: () => Promise<void>): Promise<void> => {
+    setError(null)
+    setIsBusy(true)
+    try {
+      await action()
+    } catch {
+      setError('The connection could not be tested or saved. Try again.')
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
+  const testAndSave = async (): Promise<void> => {
+    setReport(null)
+    if (normalizeUrl(url) === null) {
+      setError('Enter the full address of your site. It must start with https://.')
+      return
+    }
+    // The saved token is only ever sent to the site it was entered for.
+    const keepsSite = connection !== null && isSameSite(url, connection.url)
+    const stored = keepsSite ? await readToken(db, connection.id) : null
+    const used = token.trim() === '' ? stored : token.trim()
+    if (used === null || used === '') {
+      setError(connection === null || keepsSite
+        ? 'Enter an access token.'
+        : 'This is another site, so enter an access token for it.')
+      return
+    }
+    const result = await getConnector('nightscout').test({ url: normalizeUrl(url) ?? '', token: used }, Date.now())
+    setReport(result)
+    if (result.passed && result.checks.every((c) => c.result === 'ok')) await save(false)
+  }
+
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(testAndSave) }}>
+      <Field label="Address of your Nightscout site" hint="For example https://my-site.example.com">
+        {(ids) => <input {...ids} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" disabled={isBusy} value={url} onChange={(e) => change(setUrl)(e.target.value)} />}
+      </Field>
+      <Field
+        label="Access token"
+        hint={connection === null
+          ? 'In Nightscout, open Admin Tools and add a subject with the role “readable”. Copy its access token. Never enter your API_SECRET here, because it gives full control.'
+          : 'Leave empty to keep the one you have. Another site needs its own token.'}
+      >
+        {(ids) => <input {...ids} type="password" autoComplete="off" disabled={isBusy} value={token} onChange={(e) => change(setToken)(e.target.value)} />}
+      </Field>
+      <Checkbox checked={savesToken} onChange={setSavesToken}>
+        Remember the token in this browser. It is encrypted, but anyone who can use your unlocked phone
+        can open this app. If you turn this off, you enter it each time the app starts.
+      </Checkbox>
+      <details>
+        <summary>More options</summary>
+        <div className="stack">
+          <Field label="Name">
+            {(ids) => <input {...ids} type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          <Select label="History to import" value={importDays} options={IMPORT_OPTIONS} onChange={setImportDays} />
+        </div>
+      </details>
+      <div><button type="submit" className="primary" disabled={isBusy}>{isBusy ? 'Testing…' : 'Test and save'}</button></div>
+      {error !== null && <Notice kind="alert" live><p>{error}</p></Notice>}
+      {report !== null && (
+        <>
+          <TestResult report={report} />
+          <div className="row">
+            {report.passed
+              ? <button type="button" className="primary" disabled={isBusy} onClick={() => void attempt(() => save(false))}>Save anyway</button>
+              : <button type="button" disabled={isBusy} onClick={() => void attempt(() => save(true))}>Save without syncing</button>}
+          </div>
+        </>
+      )}
+      <CorsHelp isOpen={report?.checks.some((c) => c.id === 'reachable' && c.result === 'failed') ?? false} />
+    </form>
+  )
+}

@@ -1,0 +1,21 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { z } from 'zod'
+import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import './styles.css'
+import './print.css'
+
+// Without this, zod tries to compile code, which the content security policy blocks.
+z.config({ jitless: true })
+
+const root = document.getElementById('root')
+if (root === null) throw new Error('The page has no root element')
+
+createRoot(root).render(
+  <StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </StrictMode>,
+)

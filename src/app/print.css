@@ -1,0 +1,126 @@
+@media print {
+  :root,
+  :root:not([data-theme='light']),
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --paper: #fff;
+    --surface: #fff;
+    --ink: #000;
+    --ink-2: #444;
+    --line: #ccc;
+    --line-strong: #000;
+    --action: #1f5fbf;
+    --action-ink: #fff;
+    --action-soft: #e6eefb;
+    --alert: #a3161f;
+    --alert-soft: #fdecec;
+    --note-soft: #fff4d9;
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-muted: #a8b0ba;
+    --very-low: #9e1b5a;
+    --low: #ee6fa3;
+    --in-range: #008a5a;
+    --high: #e5a300;
+    --very-high: #b4500a;
+    --median: #000;
+    --band-inner: #7fb0ea;
+    --band-outer: #cce0f8;
+    --target-fill: rgb(0 138 90 / 10%);
+  }
+
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body {
+    font-size: 10pt;
+  }
+
+  .app {
+    max-width: none;
+    padding: 0;
+  }
+
+  .no-print,
+  .tabs,
+  .status-line,
+  .readout,
+  .chart details {
+    display: none;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  main {
+    padding: 0;
+  }
+
+  .report-page {
+    gap: 4mm;
+  }
+
+  .report-page .section,
+  .report-page .stack {
+    gap: 2mm;
+  }
+
+  .report-page .section > h2 {
+    padding-top: 2mm;
+  }
+
+  .range-bar:not(.thin) {
+    height: 6mm;
+  }
+
+  th,
+  td {
+    padding-block: 1mm;
+  }
+
+  .insight {
+    padding: 2mm 0;
+  }
+
+  /* Used where the browser does not redraw the chart at paper width. */
+  .chart svg {
+    max-height: 72mm;
+  }
+
+  .report-page + .report-page {
+    break-before: page;
+  }
+
+  .section,
+  .insight,
+  .day-tile,
+  figure {
+    break-inside: avoid;
+  }
+
+  .day-grid {
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3mm 2mm;
+  }
+
+  .day-name {
+    font-size: 7pt;
+  }
+
+  .stats {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2mm 3mm;
+  }
+
+  .stats dd {
+    font-size: 12pt;
+  }
+
+  .stats dt,
+  .stats .note {
+    font-size: 7.5pt;
+  }
+}
