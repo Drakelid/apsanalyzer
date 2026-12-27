@@ -7,6 +7,7 @@ import type { DayNumber } from '../../analysis/types'
 import { DAY } from '../../analysis/types'
 import { CheckList, InsightCard, VeryLowNotice } from '../components/insights'
 import { PeriodPicker, usePeriod } from '../components/period'
+import { StoppedNotice } from '../components/StoppedNotice'
 import { DataQuality, RangeChange, StatList } from '../components/stats'
 import { LoadFailed, Loading, NoData, Notice, Screen, Section } from '../components/ui'
 import { RangeBar } from '../charts/RangeBar'
@@ -25,7 +26,7 @@ import {
 import type { ReportReply } from '../state/protocol'
 import { pathTo } from '../state/router'
 import { useSyncStatus } from '../state/sync'
-import { formatDay, formatPercent, formatPeriod, plural, signed, type Formatter } from '../text/format'
+import { formatDay, formatPercent, formatPeriod, plural, signedPoints, type Formatter } from '../text/format'
 import { CAVEATS, ILLNESS_ADVICE, insightText, nothingFoundText } from '../text/insights'
 import { targetRange } from '../text/targets'
 
@@ -54,6 +55,7 @@ function OverviewContent({ reply, f }: { readonly reply: ReportReply; readonly f
       {PREGNANCY_MODE && <InsulinCheckNotice report={report.insights} />}
       <ConnectionNotice />
       <VeryLowNotice report={report} f={f} />
+      <StoppedNotice reply={reply} endDay={report.period.endDay} />
       <IllnessNotice />
       <Figures reply={reply} f={f} />
     </>
@@ -226,7 +228,7 @@ function WeeklyCard({ monday, f }: { readonly monday: DayNumber; readonly f: For
       <h2>Last week, {formatPeriod(report.period)}</h2>
       <p>
         {formatPercent(metrics.inRange)} in range
-        {change !== null && ` (${signed(change)} percentage points from the week before)`}, mean{' '}
+        {change !== null && ` (${signedPoints(change)} from the week before)`}, mean{' '}
         {f.glucose(metrics.mean)}, {report.lows.length === 1 ? '1 low' : `${report.lows.length} lows`}.
       </p>
       <div>

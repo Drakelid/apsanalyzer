@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { runInsights } from './engine'
-import { at, bump, carbs, FIRST_DAY, glucose, input, loopStatus, manual, PROFILE, range, smb, temp } from './testing/builder'
+import { at, bump, carbs, FIRST_DAY, glucose, input, loopStatus, manual, PROFILE, range, smb, steadyBasal, temp } from './testing/builder'
 import { insight, lowAt, mealDays, outcome, pregnancy, slow } from './testing/rules'
 import { HOUR, MINUTE, type HealthContext } from './types'
 
@@ -48,7 +48,7 @@ describe('L1 recurring lows', () => {
 
   test('flags a possible compression low and lets the user ignore it', () => {
     const days = [2, 5, 8]
-    const data = input(14, { glucose: glucose(14, lowAt(3, days)) })
+    const data = input(14, { glucose: glucose(14, lowAt(3, days)), tempBasals: steadyBasal(14) })
     expect(insight(data, 'L1')!.caveats).toContain('compression')
     const tags = days.map((d) => ({ id: String(d), kind: 'ignoreLow' as const, time: at(d, 3, 10) }))
     expect(insight({ ...data, tags }, 'L1')).toBeUndefined()
@@ -238,8 +238,16 @@ describe('settings', () => {
   })
 
   test('B1 stays silent when delivery follows the schedule', () => {
-    const data = input(14, { carbs: range(14).map((d) => carbs(at(d, 12))), boluses: [manual(at(0, 12))] })
+    const data = input(14, {
+      carbs: range(14).map((d) => carbs(at(d, 12))),
+      boluses: range(14).flatMap((d) => [manual(at(d, 8)), manual(at(d, 18))]),
+    })
     expect(outcome(runInsights(data), 'B1').kind).toBe('noPattern')
+  })
+
+  test('B1 does not read the schedule as delivery when insulin records are missing', () => {
+    const data = input(14, { carbs: range(14).map((d) => carbs(at(d, 12))), boluses: [manual(at(0, 12))] })
+    expect(outcome(runInsights(data), 'B1').kind).toBe('notEnoughData')
   })
 
   test('B2 finds a steady overnight rise', () => {

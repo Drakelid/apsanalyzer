@@ -4,6 +4,7 @@ import type { DayDetail } from '../../analysis/reports'
 import type { TagKind, UserTag } from '../../analysis/types'
 import { DayCharts } from '../charts/DayCharts'
 import { RangeBar } from '../charts/RangeBar'
+import { StoppedNotice } from '../components/StoppedNotice'
 import { DateField } from '../components/DateField'
 import { Checkbox, LoadFailed, Loading, NoData, Screen, Section } from '../components/ui'
 import { dataChanged, useAnalysis } from '../state/analysis'
@@ -100,15 +101,17 @@ function DayContent({ reply, f }: DayContentProps) {
   const time = (t: number): string => formatClock(minuteOf(t))
   const { insulin, metrics } = detail
   const smbs = detail.boluses.filter((b) => b.type === 'smb')
+  const events = dayEvents(detail, f)
   return (
     <>
+      <StoppedNotice reply={reply} endDay={detail.day} />
       <DayCharts detail={detail} minuteOf={minuteOf} f={f} />
       {metrics !== null && <Section title="Time in range"><RangeBar metrics={metrics} f={f} showsTime={false} /></Section>}
       {insulin !== null && insulin.total > 0 && (
         <Section title="Insulin">
           <dl className="stats">
-            <div><dt>Total</dt><dd>{formatUnits(insulin.total)}{!insulin.complete && <span className="note">Day not complete</span>}</dd></div>
-            <div><dt>Basal</dt><dd>{formatUnits(insulin.basal)}</dd></div>
+            <div><dt>Total</dt><dd>{formatUnits(insulin.total)}{!insulin.complete && <span className="note">{insulin.basal === null ? 'Without basal, which is not known' : 'Day not complete'}</span>}</dd></div>
+            <div><dt>Basal</dt><dd>{insulin.basal === null ? 'Not known' : formatUnits(insulin.basal)}</dd></div>
             <div><dt>Manual boluses</dt><dd>{formatUnits(insulin.manual)}</dd></div>
             <div><dt>SMB</dt><dd>{formatUnits(insulin.smb)}</dd></div>
           </dl>
@@ -144,10 +147,12 @@ function DayContent({ reply, f }: DayContentProps) {
       )}
       <DayTags detail={detail} minuteOf={minuteOf} tags={tags} onChange={setTag} />
       <Section title="Events">
-        <ul className="items">
-          {dayEvents(detail, f).map((e, i) => <li key={i}><strong>{time(e.time)}</strong> {e.text}</li>)}
-          {smbs.length > 0 && <li>{smbs.length} SMB, {formatUnits(smbs.reduce((sum, b) => sum + b.units, 0))} in total</li>}
-        </ul>
+        {events.length + smbs.length === 0 ? <p className="muted">Nothing was recorded.</p> : (
+          <ul className="items">
+            {events.map((e, i) => <li key={i}><strong>{time(e.time)}</strong> {e.text}</li>)}
+            {smbs.length > 0 && <li>{smbs.length} SMB, {formatUnits(smbs.reduce((sum, b) => sum + b.units, 0))} in total</li>}
+          </ul>
+        )}
         {connections.length > 1 && (
           <p className="small muted">
             Sources: {Object.entries(sources).map(([type, id]) => `${DATA_TYPES[type as keyof typeof DATA_TYPES]} from ${connections.find((c) => c.id === id)?.name ?? 'a removed connection'}`).join(', ')}.

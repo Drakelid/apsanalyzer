@@ -97,6 +97,11 @@ export function temp(time: number, rate: number, minutes = 180): TempBasal {
   return { time, rate, durationMs: minutes * MINUTE }
 }
 
+/** A pump that confirms the scheduled rate every hour, so that insulin is known all the time. */
+export function steadyBasal(days: number, rate = 1): readonly TempBasal[] {
+  return range(days * 24).map((hour) => temp(at(0, hour), rate, 60))
+}
+
 /** A smooth bump that starts at `start`, peaks at `peak` and is back at `end` (minutes). */
 export function bump(minute: number, start: number, peak: number, end: number, height: number): number {
   if (minute <= start || minute >= end) return 0

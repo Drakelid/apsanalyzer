@@ -142,8 +142,16 @@ export function buildOffsets(
       .map((r) => ({ from: r.time, offsetMin: r.offsetMin! }))
       .sort((a, b) => a.from - b.from)
   const treatments = usable(records.filter((r) => r.kind !== 'glucose' && r.kind !== 'status'))
-  const points = treatments.length > 0 ? treatments : usable(records)
-  return points.length === 0 ? deviceOffsets(from, to, deviceOffset) : compressOffsets(points)
+  const last = treatments.at(-1)
+  if (last === undefined) {
+    const points = usable(records)
+    return points.length === 0 ? deviceOffsets(from, to, deviceOffset) : compressOffsets(points)
+  }
+  // When treatments have stopped, their offset would miss a later change of the clock.
+  const staleFrom = last.from + DAY
+  const later = usable(records).filter((p) => p.from >= staleFrom)
+  const rest = later.length > 0 || to < staleFrom ? later : deviceOffsets(staleFrom, to, deviceOffset)
+  return compressOffsets([...treatments, ...rest])
 }
 
 

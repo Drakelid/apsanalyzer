@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { createMockNightscout } from '../src/data/testing/mockNightscout'
-import { nightscoutData, serveNightscout, SITE, startDemo, TOKEN, watch } from './helpers'
+import { expectNoOverflow, nightscoutData, serveNightscout, SITE, startDemo, TOKEN, watch } from './helpers'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -44,6 +44,28 @@ test('connects to Nightscout, imports the history and never writes', async ({ pa
   expect([...seen.hosts].sort()).toEqual(['localhost:4173', new URL(SITE).host])
   expect(server.requests.filter((r) => r.method !== 'GET')).toEqual([])
   expect([...seen.methods].filter((m) => m !== 'GET' && m !== 'OPTIONS')).toEqual([])
+})
+
+test('says when insulin and carbs stopped arriving, and does not guess them', async ({ page, context }) => {
+  await serveNightscout(context, nightscoutData(Date.now(), false, Date.now() - 5 * 86_400_000), true)
+  await openForm(page)
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+  await expect(page.getByText(/but newest treatment 5 days ago/)).toBeVisible()
+
+  const notice = page.getByText(/The last insulin record is from .+, although glucose continues\./)
+  for (const path of ['', 'reports/insulin', 'reports/meals', 'day', 'print']) {
+    await page.goto(`/#/${path}`)
+    await expect(notice).toBeVisible()
+    await expectNoOverflow(page)
+  }
+  await page.goto('/#/day')
+  await expect(page.getByText('Glucose was between')).toBeVisible()
+  await expect(page.getByText(/basal was delivered/)).toHaveCount(0)
+  await expect(page.getByText('Nothing was recorded.')).toBeVisible()
+  await expect(page.getByText(/basal is not known/)).toBeVisible()
+  await expect(page.getByText('Bolus (U)')).toHaveCount(0)
 })
 
 for (const [name, token] of [['a shared link', ''], ['a token', TOKEN]] as const) {

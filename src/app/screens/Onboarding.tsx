@@ -63,7 +63,10 @@ export function Onboarding() {
         </p>
         <ul>
           <li>It only reads. It cannot change AAPS, Nightscout or your pump.</li>
-          <li>Your data goes from your own source to this browser, and nowhere else.</li>
+          <li>
+            Your data goes from your own source to this browser, and is kept only there. T1Pal sites are
+            read through the server that hosts this app, which stores nothing.
+          </li>
           <li>It gives no alarms and checks nothing while it is closed.</li>
           <li>It never suggests a dose or a setting value.</li>
         </ul>

@@ -1,3 +1,4 @@
+import type { TreatmentsStopped } from '../../analysis/insulin'
 import type { AnalysisReport, Comparison, DayDetail } from '../../analysis/reports'
 import type { DataType, DayNumber, OffsetSegment, Period } from '../../analysis/types'
 
@@ -13,6 +14,7 @@ interface ReplyBase {
   readonly today: DayNumber
   readonly hasData: boolean
   readonly sources: Sources
+  readonly treatmentsStoppedAt: TreatmentsStopped | null
 }
 
 export interface ReportReply extends ReplyBase {

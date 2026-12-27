@@ -160,6 +160,7 @@ async function countIn<T>(table: Table<DayRow<T>, string>, connectionId: string)
 export interface ConnectionSummary {
   readonly records: number
   readonly newest: number | null
+  readonly newestTreatment: number | null
 }
 
 export async function summarizeConnection(
@@ -181,5 +182,6 @@ export async function summarizeConnection(
   return {
     records: counts.reduce((a, b) => a + b, 0),
     newest: times.length === 0 ? null : Math.max(...times),
+    newestTreatment: newest[1],
   }
 }

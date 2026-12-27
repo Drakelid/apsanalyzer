@@ -1,5 +1,5 @@
 import { MIN_COVERAGE, RELIABLE_DAYS, type Metrics } from '../../analysis/metrics'
-import { formatPercent, plural, signed, type Formatter } from '../text/format'
+import { formatPercent, plural, signed, signedPoints, type Formatter } from '../text/format'
 import { Notice } from './ui'
 
 interface RangeChangeProps {
@@ -12,7 +12,7 @@ export function RangeChange({ metrics, previous }: RangeChangeProps) {
   if (previous === null) return null
   return (
     <p className="muted">
-      {signed(metrics.inRange - previous.inRange)} percentage points in range from the period before
+      {signedPoints(metrics.inRange - previous.inRange)} in range from the period before
     </p>
   )
 }
@@ -29,7 +29,7 @@ export function StatList({ metrics: m, previous, f }: StatListProps) {
   const points = (difference: number): string => `${signed(difference, 1)} points`
   const change = (key: FigureKey, show: (difference: number) => string): readonly string[] => {
     const [now, before] = [m[key], previous?.[key] ?? null]
-    return now === null || before === null ? [] : [`${show(now - before)} from the period before`]
+    return now === null || before === null ? [] : [`Change ${show(now - before)}`]
   }
   const items: readonly { readonly name: string; readonly value: string; readonly notes: readonly string[] }[] = [
     { name: 'Mean glucose', value: f.glucose(m.mean), notes: change('mean', f.change) },
@@ -43,14 +43,17 @@ export function StatList({ metrics: m, previous, f }: StatListProps) {
     { name: 'Sensor coverage', value: formatPercent(m.coverage * 100), notes: [plural(m.days, 'day')] },
   ]
   return (
-    <dl className="stats">
-      {items.map((i) => (
-        <div key={i.name}>
-          <dt>{i.name}</dt>
-          <dd>{i.value}{i.notes.map((note) => <span key={note} className="note">{note}</span>)}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {previous !== null && <p className="small muted">Changes are from the period of the same length before.</p>}
+      <dl className="stats">
+        {items.map((i) => (
+          <div key={i.name}>
+            <dt>{i.name}</dt>
+            <dd>{i.value}{i.notes.map((note) => <span key={note} className="note">{note}</span>)}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   )
 }
 

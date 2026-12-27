@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { treatmentsStoppedAt } from '../../analysis/insulin'
 import { analyze, comparePeriods, dayDetail } from '../../analysis/reports'
 import { createClock } from '../../analysis/time'
 import type { Period } from '../../analysis/types'
@@ -35,7 +36,7 @@ async function answer({ request, now }: WorkerRequest): Promise<AnalysisReply> {
   const { input, hasData, sources } = loaded
   const clock = createClock(input.offsets)
   const today = clock.dayOf(now)
-  const base = { offsets: input.offsets, today, hasData, sources }
+  const base = { offsets: input.offsets, today, hasData, sources, treatmentsStoppedAt: treatmentsStoppedAt(input) }
   switch (request.kind) {
     case 'report':
       return {

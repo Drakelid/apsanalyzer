@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import { treatmentsStoppedAt } from './insulin'
 import { analyze, comparePeriods, dayDetail } from './reports'
 import { TARGETS } from './targets'
-import { at, bump, carbs, FIRST_DAY, glucose, input, manual, patternless, PROFILE, range, smb, temp } from './testing/builder'
+import { at, bump, carbs, FIRST_DAY, glucose, input, manual, patternless, PROFILE, range, smb, steadyBasal, temp } from './testing/builder'
 import { createClock, isInPartOfDay } from './time'
 import { DAY, HOUR, MINUTE, type HealthContext } from './types'
 
@@ -157,6 +158,7 @@ describe('analyze', () => {
     const report = analyze(
       input(14, {
         glucose: glucose(14, (day, minute) => (day === 5 && minute >= 180 && minute < 210 ? 55 : 110)),
+        tempBasals: steadyBasal(14),
       }),
     )
     expect(report.lows).toHaveLength(1)
@@ -236,6 +238,51 @@ describe('dayDetail', () => {
   })
 })
 
+describe('when insulin and carbs stop arriving', () => {
+  const stopped = at(5, 14)
+  const data = input(10, {
+    period: period(0, 9),
+    tempBasals: range(5 * 24 + 14).map((h) => temp(at(0, h), 1.5, 60)),
+    carbs: [carbs(at(5, 12))],
+  })
+
+  test('the schedule is not shown as delivered insulin', () => {
+    const after = dayDetail(data, FIRST_DAY + 7)
+    expect(after.basal).toEqual([])
+    expect(after.insulin).toMatchObject({ basal: null, total: 0, complete: false })
+    const last = dayDetail(data, FIRST_DAY + 5)
+    expect(last.basal.at(-1)?.end).toBe(stopped)
+    expect(last.insulin?.basal).toBeCloseTo(14 * 1.5)
+    expect(dayDetail(data, FIRST_DAY + 4).insulin).toMatchObject({ basal: 36, complete: true })
+  })
+
+  test('the time is known, but only when glucose goes on without them', () => {
+    expect(treatmentsStoppedAt(data)).toEqual({ insulin: at(5, 13), carbs: at(5, 12) })
+    // Carbs can come from another source, or be entered by hand.
+    expect(treatmentsStoppedAt({ ...data, carbs: [carbs(at(9, 12))] })).toEqual({ insulin: at(5, 13), carbs: null })
+    expect(treatmentsStoppedAt({ ...data, boluses: [manual(at(9, 12))] })).toBeNull()
+    expect(treatmentsStoppedAt({ ...data, glucose: glucose(6, () => 120) })).toBeNull()
+    expect(treatmentsStoppedAt(input(10))).toBeNull()
+  })
+
+  test('a long temporary basal that was cancelled does not hide the stop', () => {
+    const cancelled = [temp(at(0, 0), 1, 9 * 1440), temp(at(5, 13), 0, 0)]
+    expect(dayDetail({ ...data, tempBasals: cancelled }, FIRST_DAY + 7).basal).toEqual([])
+  })
+
+  test('hours without records around midnight make both days incomplete', () => {
+    const missing = (hour: number): boolean => hour >= 2 * 24 + 20 && hour < 3 * 24 + 4
+    const temps = steadyBasal(10).filter((_, hour) => !missing(hour))
+    const complete = [1, 2, 3, 4].map((d) => dayDetail({ ...data, tempBasals: temps }, FIRST_DAY + d).insulin?.complete)
+    expect(complete).toEqual([true, false, false, true])
+  })
+
+  test('a day of scheduled basal with only a few boluses is still shown', () => {
+    const pump = input(4, { period: period(0, 3), boluses: range(12).map((i) => manual(at(0, 8 + i * 8))) })
+    expect(dayDetail(pump, FIRST_DAY + 2).insulin?.basal).toBeCloseTo(24)
+  })
+})
+
 describe('local time', () => {
   test('keeps patterns at the same local hour through daylight saving time', () => {
     const change = at(7, 1)
@@ -253,7 +300,7 @@ describe('local time', () => {
     const data = input(10, {
       offsets: [{ from: 0, offsetMin: 60 }, { from: at(7, 1), offsetMin: 120 }],
       profiles: [{ ...PROFILE, basal: [{ startMin: 0, value: 1 }, { startMin: 360, value: 2 }] }],
-      tempBasals: [temp(at(0, 0), 1, 30)],
+      tempBasals: range(10).map((day) => temp(at(day, 0), 1, 30)),
     })
     const higher = dayDetail(data, FIRST_DAY + 7).basal.find((b) => b.scheduled === 2)
     // 06:00 local time is 04:00 UTC once the clock has been moved forward.

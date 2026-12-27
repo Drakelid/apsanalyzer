@@ -24,7 +24,9 @@ export function More() {
       <InstallHint />
       <p className="small muted">
         This app is not for treatment decisions. Discuss changes to your treatment with your care team.
-        Version {__APP_VERSION__}
+      </p>
+      <p className="small muted">
+        Version {__APP_VERSION__}, built {new Date(__BUILD_TIME__).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
       </p>
     </Screen>
   )

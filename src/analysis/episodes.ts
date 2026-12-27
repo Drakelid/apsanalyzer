@@ -114,11 +114,12 @@ export interface LowEvidence {
   readonly basal: readonly BasalSegment[]
 }
 
-/** Signs that the low was real: it was treated, or the loop had seen it coming. */
+/** Signs that the low was real: it was treated, or the loop had seen it coming, or neither is known. */
 function looksReal(episode: Episode, { status, carbs, basal }: LowEvidence): boolean {
   const { start, end } = episode
   const wasTreated = carbs.some((c) => c.time >= start - 15 * MINUTE && c.time <= end + 30 * MINUTE)
   const before = basalBetween(basal, start - HOUR, start)
+  if (before.coveredMs < HOUR) return true
   const wasExpected = before.scheduled > 0 && before.delivered < 0.5 * before.scheduled
   const iob = iobAt(status, start)
   return wasTreated || wasExpected || iob === null || iob > LITTLE_IOB

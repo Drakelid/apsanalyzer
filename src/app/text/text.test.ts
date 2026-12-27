@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { runInsights } from '../../analysis/engine'
-import { FIRST_DAY, glucose, input, patternless } from '../../analysis/testing/builder'
+import { at, FIRST_DAY, glucose, input, patternless } from '../../analysis/testing/builder'
+import { createClock } from '../../analysis/time'
 import type { Insight, RuleId } from '../../analysis/types'
 import type { Connection } from '../../data/db'
 import { statusText } from './connections'
@@ -17,14 +18,36 @@ import {
   minuteFromClock,
   plural,
   signed,
+  signedPoints,
   toMgdl,
 } from './format'
-import { CAVEATS, caveatsFor, factorText, ILLNESS_ADVICE, insightText, missingTypes, nothingFoundText, openChecks, outcomeText, revealsContext, RULE_NAMES, safetyText, TOPICS } from './insights'
+import { CAVEATS, caveatsFor, factorText, ILLNESS_ADVICE, insightText, missingTypes, nothingFoundText, openChecks, outcomeText, revealsContext, RULE_NAMES, safetyText, TOPICS, treatmentsStoppedText } from './insights'
 
 const mmol = createFormatter('mmol')
 const mgdl = createFormatter('mgdl')
 
+describe('when insulin and carbs stop arriving', () => {
+  const clock = createClock([{ from: 0, offsetMin: 60 }])
+
+  test('says when the last record was, by local time', () => {
+    const both = treatmentsStoppedText({ insulin: at(5, 13), carbs: at(5, 10) }, clock, FIRST_DAY + 9)
+    expect(both).toMatch(/last insulin record is from .*14:00.*last carbs are from .*11:00/)
+    expect(treatmentsStoppedText({ insulin: at(5, 13), carbs: null }, clock, FIRST_DAY + 5)).not.toMatch(/carbs/)
+  })
+
+  test('says nothing about earlier periods, or while records arrive', () => {
+    expect(treatmentsStoppedText({ insulin: at(5, 13), carbs: null }, clock, FIRST_DAY + 4)).toBeNull()
+    expect(treatmentsStoppedText(null, clock, FIRST_DAY + 9)).toBeNull()
+  })
+})
+
 describe('numbers', () => {
+  test('writes a difference of one as one point', () => {
+    expect([signedPoints(1.2), signedPoints(-1), signedPoints(4), signedPoints(1.2, 1)]).toEqual([
+      '+1 percentage point', '−1 percentage point', '+4 percentage points', '+1.2 percentage points',
+    ])
+  })
+
   test('shows glucose in the chosen unit', () => {
     expect(mmol.glucose(180)).toBe('10.0 mmol/L')
     expect(mgdl.glucose(180.4)).toBe('180 mg/dL')

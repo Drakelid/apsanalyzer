@@ -139,6 +139,15 @@ describe('local time', () => {
     expect(offsets).toEqual([{ from: 0, offsetMin: 60 }])
   })
 
+  test('goes on with other records, or the device, once treatments have stopped', () => {
+    const summer = (time: number): number => (time >= 5 * DAY ? 120 : 60)
+    const treatment = bolus('a', DAY, 60)
+    const change = [{ from: DAY, offsetMin: 60 }, { from: 5 * DAY, offsetMin: 120 }]
+    expect(buildOffsets([treatment], 'records', 0, 10 * DAY, summer)).toEqual(change)
+    const reading: DataRecord = { ...sgv('a', 5 * DAY), offsetMin: 120 }
+    expect(buildOffsets([treatment, reading], 'records', 0, 10 * DAY, () => 0)).toEqual(change)
+  })
+
   test('uses the clock of the device when asked', () => {
     const summer = (time: number): number => (time >= 5 * HOUR ? 120 : 60)
     const offsets = buildOffsets([bolus('a', 1000, 300)], 'device', 0, 10 * HOUR, summer)

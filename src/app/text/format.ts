@@ -106,6 +106,12 @@ export function signed(value: number, decimals = 0): string {
   return `${value > 0 ? '+' : '−'}${text}`
 }
 
+/** A signed difference between two shares. */
+export function signedPoints(value: number, decimals = 0): string {
+  const isOne = Number(Math.abs(value).toFixed(decimals)) === 1
+  return `${signed(value, decimals)} percentage ${isOne ? 'point' : 'points'}`
+}
+
 export const formatUnits = (units: number): string => `${units.toFixed(1)} U`
 
 export function plural(count: number, one: string, many = `${one}s`): string {

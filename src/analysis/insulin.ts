@@ -28,15 +28,13 @@ export function profileAt(profiles: readonly ProfileSegment[], time: number): Pr
   return profiles[lastIndexAtOrBefore(profiles, time, (p) => p.start)] ?? null
 }
 
-/** Each temp basal, cut short where the next one starts. */
-function effectiveTemps(temps: readonly TempBasal[]): readonly TempBasal[] {
+/** Each temp basal, cut short where the next one starts. One that only cancels another has no length. */
+function cutTemps(temps: readonly TempBasal[]): readonly TempBasal[] {
   const sorted = [...temps].sort((a, b) => a.time - b.time)
-  return sorted
-    .map((temp, i) => {
-      const next = sorted[i + 1]?.time ?? Infinity
-      return { ...temp, durationMs: Math.min(temp.durationMs, next - temp.time) }
-    })
-    .filter((temp) => temp.durationMs > 0)
+  return sorted.map((temp, i) => {
+    const next = sorted[i + 1]?.time ?? Infinity
+    return { ...temp, durationMs: Math.min(temp.durationMs, next - temp.time) }
+  })
 }
 
 function boundaries(
@@ -73,7 +71,7 @@ export function buildBasal(
   to: number,
 ): readonly BasalSegment[] {
   if (to <= from) return []
-  const temps = effectiveTemps(input.tempBasals)
+  const temps = cutTemps(input.tempBasals).filter((temp) => temp.durationMs > 0)
   const points = boundaries(input, temps, clock, from, to)
   const segments: BasalSegment[] = []
   for (let i = 0; i < points.length - 1; i++) {
@@ -121,7 +119,8 @@ export function basalBetween(
 
 export interface InsulinDay {
   readonly day: DayNumber
-  readonly basal: number
+  /** Null when nothing is known about it. */
+  readonly basal: number | null
   readonly manual: number
   readonly smb: number
   readonly total: number
@@ -139,26 +138,86 @@ const FULL_DAY_SHARE = 0.95
  */
 const MAX_TREATMENT_GAP_MS = 5 * HOUR
 
-interface Span {
+/** A gap can pass midnight. This much of it is enough to leave a day out. */
+const MAX_GAP_IN_DAY_MS = HOUR
+/**
+ * Without any treatment for this long, not even the scheduled basal can be taken for given. It is more
+ * than a day, because without a loop, a bolus at about the same time every day can be all there is.
+ */
+const UNKNOWN_AFTER_MS = 30 * HOUR
+
+export interface Span {
   readonly start: number
   readonly end: number
 }
 
-function treatmentGaps(input: AnalysisInput): readonly Span[] {
-  const spans = [...input.tempBasals, ...input.boluses]
+function treatmentGaps(input: AnalysisInput, least: number): readonly Span[] {
+  const spans = [...cutTemps(input.tempBasals), ...input.boluses]
     .map((t) => ({ start: t.time, end: t.time + (t.durationMs ?? 0) }))
     .sort((a, b) => a.start - b.start)
   const gaps: Span[] = []
   let knownUntil = -Infinity
-  for (const span of [...spans, { start: Infinity, end: Infinity }]) {
-    if (span.start - knownUntil >= MAX_TREATMENT_GAP_MS) gaps.push({ start: knownUntil, end: span.start })
+  for (const span of [...spans, { start: input.asOf, end: input.asOf }]) {
+    if (span.start - knownUntil >= least) gaps.push({ start: knownUntil, end: span.start })
     knownUntil = Math.max(knownUntil, span.end)
   }
   return gaps
 }
 
-function overlapMs(a: Span, b: Span): number {
+export function overlapMs(a: Span, b: Span): number {
   return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start))
+}
+
+/** Times for which insulin records are missing, so that nothing can be said about insulin. */
+export function insulinGaps(input: AnalysisInput): readonly Span[] {
+  return treatmentGaps(input, UNKNOWN_AFTER_MS)
+}
+
+/** Leaves out the gaps, so that a schedule is not read as a delivery. */
+export function knownBasal(gaps: readonly Span[], basal: readonly BasalSegment[]): readonly BasalSegment[] {
+  return gaps.reduce<readonly BasalSegment[]>(
+    (segments, gap) =>
+      segments.flatMap((s) => {
+        if (overlapMs(s, gap) === 0) return [s]
+        const before = { ...s, end: Math.min(s.end, gap.start) }
+        const after = { ...s, start: Math.max(s.start, gap.end) }
+        return [before, after].filter((part) => part.end > part.start)
+      }),
+    basal,
+  )
+}
+
+const latest = (...lists: readonly (readonly { readonly time: number }[])[]): number =>
+  lists.flat().reduce((max, { time }) => Math.max(max, time), -Infinity)
+
+export interface TreatmentsStopped {
+  /** Time of the last insulin. */
+  readonly insulin: number
+  /** Time of the last carbs. Null when they still arrive, or when there never were any. */
+  readonly carbs: number | null
+}
+
+/**
+ * When insulin stopped arriving although glucose continues, for example because the upload was turned
+ * off. Null when it has not, or when there never was any. Carbs alone are no sign of this, because
+ * many people do not enter them every day.
+ */
+export function treatmentsStoppedAt(input: AnalysisInput): TreatmentsStopped | null {
+  const glucose = latest(input.glucose)
+  const hasStopped = (time: number): boolean => Number.isFinite(time) && glucose - time >= UNKNOWN_AFTER_MS
+  const insulin = latest(input.boluses, input.tempBasals)
+  const carbs = latest(input.carbs)
+  return hasStopped(insulin) ? { insulin, carbs: hasStopped(carbs) ? carbs : null } : null
+}
+
+/**
+ * Up to when the loop can be judged. Time after the newest record may not have been synced yet, and
+ * when only glucose still arrives, it is the upload that has stopped, which says nothing about the loop.
+ */
+export function loopKnownUntil(input: AnalysisInput): number {
+  const loop = latest(input.boluses, input.tempBasals, input.loopStatus)
+  const newest = Math.max(loop, latest(input.glucose))
+  return newest - loop >= UNKNOWN_AFTER_MS ? loop : newest
 }
 
 /** The part of a bolus given on one day. An extended bolus can pass midnight. */
@@ -209,7 +268,7 @@ export function insulinDays(
     clock,
   )
   const byDay = bolusesByDay(input.boluses, clock)
-  const gaps = treatmentGaps(input)
+  const gaps = treatmentGaps(input, MAX_TREATMENT_GAP_MS)
   const result: InsulinDay[] = []
   for (let day = period.startDay; day <= period.endDay; day++) {
     const start = clock.dayStart(day)
@@ -221,18 +280,19 @@ export function insulinDays(
     const extraBasal = sum((b) => b.isBasal && b.type !== 'priming')
     const smb = sum((b) => !b.isBasal && b.type === 'smb')
     const manual = sum((b) => !b.isBasal && b.type === 'manual')
+    const basalUnits = amount.delivered + extraBasal
     const needed = statusHours.has(day) ? COMPLETE_HOURS : COMPLETE_HOURS_NO_STATUS
     result.push({
       day,
-      basal: amount.delivered + extraBasal,
+      basal: amount.coveredMs === 0 && basalUnits === 0 ? null : basalUnits,
       manual,
       smb,
-      total: amount.delivered + extraBasal + manual + smb,
+      total: basalUnits + manual + smb,
       complete:
         input.asOf >= end &&
         amount.coveredMs >= FULL_DAY_SHARE * (end - start) &&
         (activity.get(day)?.size ?? 0) >= needed &&
-        !gaps.some((gap) => overlapMs(gap, { start, end }) >= MAX_TREATMENT_GAP_MS),
+        !gaps.some((gap) => overlapMs(gap, { start, end }) >= MAX_GAP_IN_DAY_MS),
     })
   }
   return result

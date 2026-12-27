@@ -39,7 +39,10 @@ export default defineConfig({
   base: './',
   build: { assetsInlineLimit: 0, sourcemap: false, chunkSizeWarningLimit: 700 },
   worker: { format: 'es' },
-  define: { __APP_VERSION__: JSON.stringify(packageInfo.version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(packageInfo.version),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     react(),
     contentSecurityPolicy(),

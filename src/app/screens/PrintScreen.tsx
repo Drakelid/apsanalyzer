@@ -17,7 +17,7 @@ import { db, isDismissed, useDismissals, useFormatter } from '../state/database'
 import type { ReportReply } from '../state/protocol'
 import { formatClock, formatDay, formatLongDay, formatPeriod, plural, type Formatter } from '../text/format'
 import { CONTEXT_NAMES, contextText } from '../text/context'
-import { CAVEATS, caveatsFor, insightText, nothingFoundText, openChecks, revealsContext, safetyText, TOPICS } from '../text/insights'
+import { CAVEATS, caveatsFor, insightText, nothingFoundText, openChecks, revealsContext, safetyText, TOPICS, treatmentsStoppedText } from '../text/insights'
 import { TARGET_NAMES, targetRange } from '../text/targets'
 import { AgpReport } from './Reports'
 
@@ -67,6 +67,7 @@ interface PrintedReportProps {
 function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps) {
   const { report, today, newestGlucose } = reply
   const clock = createClock(reply.offsets)
+  const stopped = treatmentsStoppedText(reply.treatmentsStoppedAt, clock, report.period.endDay)
   const contexts = useLiveQuery(() => db.contexts.toArray(), []) ?? []
   const relevant = contexts.filter(
     (c) => (PREGNANCY_MODE || (c.kind !== 'pregnancy' && c.kind !== 'afterBirth')) && overlaps(c, report.period),
@@ -82,6 +83,7 @@ function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps
           <p className="small muted">
             Made with APS Analyzer on {formatLongDay(today)} from data the user collected.
             {newestGlucose !== null && ` The newest glucose value is from ${formatDay(clock.dayOf(newestGlucose))}, ${formatClock(clock.minuteOf(newestGlucose))}.`}
+            {stopped !== null && ` ${stopped}`}
             {' '}Not for treatment decisions on its own. Any change of settings should be discussed with the care team.
           </p>
         </header>

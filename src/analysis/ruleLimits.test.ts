@@ -116,6 +116,8 @@ describe('slow absorption', () => {
   test('M2 needs three meals', () => {
     expect(insight(mealDays(14, swing(often)), 'M2')).toBeDefined()
     expect(check(mealDays(14, swing([3, 9])), 'M2')).toEqual(NOTHING)
+    const unknown = { ...mealDays(14, swing(often)), boluses: [manual(at(0, 12))] }
+    expect(check(unknown, 'M2')).toEqual({ kind: 'notEnoughData', reason: 'events' })
   })
 
   test('M2 does not blame a meal for a high that follows the next one', () => {

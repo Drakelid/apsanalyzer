@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { partsOfDay, runInsights } from './engine'
 import { analyze } from './reports'
-import { at, bump, carbs, FIRST_DAY, glucose, input, loopStatus, manual, PROFILE, range, smb, temp } from './testing/builder'
+import { at, bump, carbs, FIRST_DAY, glucose, input, loopStatus, manual, PROFILE, range, smb, steadyBasal, temp } from './testing/builder'
 import { insight, lowAt, mealDays, outcome } from './testing/rules'
 import { HOUR, MINUTE, type AnalysisInput, type HealthContext, type LoopModeSegment } from './types'
 
@@ -12,7 +12,7 @@ const noon = range(14).map((d) => carbs(at(d, 12)))
 
 describe('possible false lows', () => {
   const night = (curve: (minute: number) => number): AnalysisInput =>
-    input(14, { glucose: glucose(14, (d, m) => (d === 5 ? curve(m) : 120)) })
+    input(14, { glucose: glucose(14, (d, m) => (d === 5 ? curve(m) : 120)), tempBasals: steadyBasal(14) })
   const isMarked = (data: AnalysisInput): boolean | undefined => analyze(data).lows[0]?.possibleCompression
   const sharp = night((m) => (m >= 180 && m < 210 ? 55 : 120))
 
@@ -27,7 +27,8 @@ describe('possible false lows', () => {
 
   test('does not mark a low that was treated or that the loop had seen coming', () => {
     expect(isMarked({ ...sharp, carbs: [carbs(at(5, 3, 15), 15)] })).toBe(false)
-    expect(isMarked({ ...sharp, tempBasals: [temp(at(5, 1, 30), 0, 90)] })).toBe(false)
+    const reduced = steadyBasal(14).map((t) => (t.time === at(5, 2) ? { ...t, rate: 0 } : t))
+    expect(isMarked({ ...sharp, tempBasals: reduced })).toBe(false)
   })
 
   test('does not mark a low when active insulin is high or unknown', () => {
@@ -35,10 +36,46 @@ describe('possible false lows', () => {
     expect(isMarked({ ...sharp, loopStatus: [] })).toBe(false)
   })
 
+  test('does not mark a low when insulin records are missing', () => {
+    expect(isMarked({ ...sharp, tempBasals: [] })).toBe(false)
+    expect(isMarked({ ...sharp, tempBasals: sharp.tempBasals.filter((t) => t.time < at(3, 0)) })).toBe(false)
+  })
+
   test('counts the lows that the user has left out', () => {
     const tags = [{ id: 'a', kind: 'ignoreLow' as const, time: at(5, 3, 5) }]
     expect(analyze(sharp).ignoredLows).toBe(0)
     expect(analyze({ ...sharp, tags }).ignoredLows).toBe(1)
+  })
+})
+
+describe('when the upload of insulin and loop data has stopped', () => {
+  const until = <T extends { readonly time: number }>(items: readonly T[]): readonly T[] =>
+    items.filter((i) => i.time < at(8, 0))
+  const stoppedData = (overrides: Partial<AnalysisInput> = {}): AnalysisInput =>
+    input(14, { tempBasals: until(steadyBasal(14)), carbs: until(noon), loopStatus: until(loopStatus(14)), ...overrides })
+
+  test('the loop is not reported as not running', () => {
+    expect(outcome(runInsights(stoppedData()), 'O1').kind).toBe('noPattern')
+    // For less than a day, it can just as well be the loop that has stopped.
+    const recent = stoppedData({ glucose: glucose(9, () => 120), asOf: at(9, 0) })
+    expect(analyze(recent).loopShare).toBeLessThan(0.9)
+  })
+
+  test('rises in that time are not called meals without carbs', () => {
+    const rises = glucose(14, (d, m) => 110 + (d >= 8 ? bump(m, 1260, 1300, 1420, 90) : 0))
+    expect(insight(stoppedData({ glucose: rises }), 'H4')).toBeUndefined()
+    expect(insight(stoppedData({ glucose: rises, tempBasals: steadyBasal(14) }), 'H4')).toBeDefined()
+  })
+
+  test('nights in that time say nothing about basal', () => {
+    const rising = glucose(14, (_, m) => (m < 360 ? 100 + m / 6 : 120))
+    expect(insight(stoppedData({ glucose: rising, carbs: noon }), 'B2')!.params.eligible).toBe(7)
+  })
+
+  test('lows in that time do not count as lows without a correction', () => {
+    const boluses = [2, 4, 6].map((d) => manual(at(d, 1), 2))
+    const data = stoppedData({ glucose: glucose(14, lowAt(3, [2, 4, 6, 9, 10, 11, 12, 13])), boluses })
+    expect(insight(data, 'L1')!.factors).toContainEqual({ id: 'correction', count: 3, total: 3 })
   })
 })
 

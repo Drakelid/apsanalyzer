@@ -1,8 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import type { DataType } from '../../analysis/types'
+import { DAY, type DataType } from '../../analysis/types'
 import { addDemoConnection } from '../../data/connections'
 import type { Connection } from '../../data/db'
-import { summarizeConnection } from '../../data/store'
+import { summarizeConnection, type ConnectionSummary } from '../../data/store'
 import { SourceNotes } from '../components/SourceNotes'
 import { Screen, Section, Select } from '../components/ui'
 import { changePreferences, db, useConnections, usePreferences } from '../state/database'
@@ -19,7 +19,7 @@ export function Connections() {
   const isSyncing = Object.keys(progress).length > 0
   const canSync = connections.some((c) => !c.isPaused && !c.isDraft && c.connectorId !== 'file')
   return (
-    <Screen title="Connections" intro="Where your data comes from. The app only reads, and nothing is sent anywhere else.">
+    <Screen title="Connections" intro="Where your data comes from. The app only reads it, and keeps it in this browser.">
       {connections.length > 0 && (
         <ul className="items">
           {connections.map((c) => <ConnectionItem key={c.id} connection={c} progress={progress[c.id]} />)}
@@ -52,6 +52,11 @@ export function Connections() {
   )
 }
 
+type Behind = ConnectionSummary & { readonly newestTreatment: number }
+
+const isBehind = (summary: ConnectionSummary | undefined): summary is Behind =>
+  summary?.newestTreatment != null && summary.newest !== null && summary.newest - summary.newestTreatment >= DAY
+
 interface ConnectionItemProps {
   readonly connection: Connection
   readonly progress: number | undefined
@@ -69,6 +74,7 @@ function ConnectionItem({ connection, progress }: ConnectionItemProps) {
             {progress === undefined ? statusText(connection, now) : `Syncing, ${Math.round(progress * 100)}%`}
             {summary !== undefined && summary.newest !== null &&
               `. ${summary.records.toLocaleString('en-GB')} records, newest ${formatAge(summary.newest, now)}`}
+            {isBehind(summary) && `, but newest treatment ${formatAge(summary.newestTreatment, now)}`}
           </span>
         </span>
       </a>

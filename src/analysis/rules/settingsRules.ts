@@ -1,4 +1,4 @@
-import { basalBetween, type InsulinDay } from '../insulin'
+import { basalBetween, loopKnownUntil, type InsulinDay } from '../insulin'
 import {
   computeMetrics,
   coverageOf,
@@ -27,6 +27,7 @@ import {
   createInsight,
   found,
   isCurrent,
+  isInsulinMissing,
   isFasting,
   joinParts,
   mergeBlocks,
@@ -184,6 +185,7 @@ export const overnightDrift: Rule = {
       const start = ctx.clock.dayStart(day)
       const end = ctx.clock.timeAt(day, NIGHT_HOURS * 60)
       if (end > ctx.input.asOf || !blockCovered(ctx, start, end) || !recordsCarbs(ctx, end)) return []
+      if (isInsulinMissing(ctx, start, end)) return []
       const steps = Array.from({ length: (end - start) / (15 * MINUTE) }, (_, i) => start + i * 15 * MINUTE)
       if (!steps.every((t) => isFasting(ctx, t) && isLoopActive(ctx, t))) return []
       const first = samplesBetween(ctx.samples, start, start + 30 * MINUTE).map((s) => s.mgdl)
@@ -460,18 +462,12 @@ export interface LoopUptime {
 
 const STATUS_STEP = 15 * MINUTE
 
-/** Nothing is known about the time after the newest record, which may not have been synced yet. */
-function newestRecord({ glucose, boluses, tempBasals, loopStatus }: RuleContext['input']): number {
-  const newest = [glucose, boluses, tempBasals, loopStatus].map((list) => list.at(-1)?.time ?? -Infinity)
-  return Math.max(...newest)
-}
-
 export function loopUptime(ctx: RuleContext): LoopUptime | null {
   const { loopStatus, asOf } = ctx.input
   if (loopStatus.length === 0) return null
   // Status is only imported for recent days, so earlier days are unknown rather than down.
   const from = Math.max(ctx.clock.dayStart(ctx.window.startDay), loopStatus[0]!.time)
-  const to = Math.min(ctx.clock.dayStart(ctx.window.endDay + 1), asOf, newestRecord(ctx.input))
+  const to = Math.min(ctx.clock.dayStart(ctx.window.endDay + 1), asOf, loopKnownUntil(ctx.input))
   if (to - from < 3 * DAY) return null
   let steps = 0
   let good = 0

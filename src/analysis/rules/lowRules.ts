@@ -10,6 +10,7 @@ import {
   createInsight,
   found,
   isCurrent,
+  isInsulinMissing,
   joinParts,
   mergeBlocks,
   missingData,
@@ -25,8 +26,10 @@ function countFactor(
   id: Factor['id'],
   episodes: readonly Episode[],
   test: (e: Episode) => boolean,
+  isKnown: (e: Episode) => boolean,
 ): Factor {
-  return { id, count: episodes.filter(test).length, total: episodes.length }
+  const judged = episodes.filter((e) => isKnown(e) || test(e))
+  return { id, count: judged.filter(test).length, total: judged.length }
 }
 
 /** What happened before the lows. This is context, not proof of a cause. */
@@ -34,24 +37,26 @@ export function lowFactors(ctx: RuleContext, episodes: readonly Episode[]): read
   const { input } = ctx
   const manual = corrections(ctx)
   const within = (time: number, end: number, ms: number): boolean => time <= end && end - time <= ms
+  const isKnown = (e: Episode): boolean => !isInsulinMissing(ctx, e.start - HOUR, e.start)
+  const count = (id: Factor['id'], test: (e: Episode) => boolean): Factor => countFactor(id, episodes, test, isKnown)
   const factors = [
-    countFactor('correction', episodes, (e) => manual.some((b) => within(b.time, e.start, 4 * HOUR))),
-    countFactor('recentSmb', episodes, (e) =>
+    count('correction', (e) => manual.some((b) => within(b.time, e.start, 4 * HOUR))),
+    count('recentSmb', (e) =>
       input.boluses.some((b) => b.type === 'smb' && within(b.time, e.start, 2 * HOUR)),
     ),
-    countFactor('basalReduced', episodes, (e) => {
+    count('basalReduced', (e) => {
       // A disconnected pump gives no basal either, but that is not the loop reacting.
       if (hadNoInsulin(ctx, e.start - HOUR, e.start)) return false
       const amount = basalBetween(ctx.basal, e.start - HOUR, e.start)
       return amount.scheduled > 0 && amount.delivered < 0.5 * amount.scheduled
     }),
-    countFactor('afterMeal', episodes, (e) =>
+    count('afterMeal', (e) =>
       ctx.meals.some((m) => e.start >= m.time && e.start < m.time + m.windowMs),
     ),
-    countFactor('tempTarget', episodes, (e) =>
+    count('tempTarget', (e) =>
       input.tempTargets.some((t) => e.start >= t.time && e.start < t.time + t.durationMs),
     ),
-    countFactor('exercise', episodes, (e) =>
+    count('exercise', (e) =>
       exerciseTimes(ctx).some((time) => within(time, e.start, 12 * HOUR)),
     ),
   ]

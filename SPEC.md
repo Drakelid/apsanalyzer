@@ -244,7 +244,8 @@ In this document, *lower limit* and *upper limit* mean the in-range limits of th
 - AGP shows the median with 25–75% and 5–95% bands by local time of day. Section 7.1 defines the calculation.
 - Exclude days with less than 70% coverage from daily comparisons.
 - Round each reading to a whole mg/dL before placing it in a range, so that 10.0 mmol/L counts as in range.
-- Insulin totals use complete days only. A day is not complete if 5 hours or more pass without any treatment record, even if loop status keeps arriving. An extended bolus (AAPS uploads it as a Combo Bolus) is spread over its duration.
+- Insulin totals use complete days only. A day is not complete if it holds more than an hour of a gap of 5 hours or more without any treatment record, even if loop status keeps arriving. An extended bolus (AAPS uploads it as a Combo Bolus) is spread over its duration.
+- Scheduled basal counts as delivered only while insulin records arrive. In a gap of 30 hours or more without any bolus or temporary basal, basal is unknown: it is not shown, and lows, rises and nights in the gap are not judged as if nothing had been given or eaten. When glucose continues that long after the last insulin record, the app says when it was, and loop uptime is only judged up to the last record.
 - An episode belongs to the time it starts, also when it crosses midnight or the start of the period.
 
 ## 6. Insight engine

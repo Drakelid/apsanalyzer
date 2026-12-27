@@ -1,6 +1,7 @@
 import type {
   CaveatId,
   DataType,
+  DayNumber,
   Factor,
   Insight,
   InsightCategory,
@@ -10,7 +11,9 @@ import type {
   TopicId,
 } from '../../analysis/types'
 import { VERY_LOW } from '../../analysis/targets'
-import { formatClock, formatDuration, formatPercent, formatShortDay, plural, signed, type Formatter } from './format'
+import type { TreatmentsStopped } from '../../analysis/insulin'
+import type { LocalClock } from '../../analysis/time'
+import { formatClock, formatDay, formatDuration, formatPercent, formatShortDay, plural, signedPoints, type Formatter } from './format'
 
 /**
  * Wording of the insights. Never write a dose, a setting value or which way to change a setting.
@@ -73,8 +76,8 @@ function mealRiseText(p: Params, f: Formatter): InsightText {
 
 function profileChangeText(p: Params, f: Formatter): InsightText {
   const parts = [
-    p.inRangeClear === true ? `time in range changed by ${signed(num(p, 'inRange'))} percentage points` : null,
-    p.belowClear === true ? `time below range changed by ${signed(num(p, 'below'), 1)} percentage points` : null,
+    p.inRangeClear === true ? `time in range changed by ${signedPoints(num(p, 'inRange'))}` : null,
+    p.belowClear === true ? `time below range changed by ${signedPoints(num(p, 'below'), 1)}` : null,
     p.meanClear === true ? `mean glucose changed by ${f.change(num(p, 'mean'))}` : null,
   ].filter((part) => part !== null)
   // A worsening in lows is stated even when chance could explain it. Silence would look like good news.
@@ -109,6 +112,18 @@ function fallingInsulinText(p: Params): InsightText {
 }
 
 /** With `hidesContext`, the text does not mention what could be read as a health condition. */
+/** Null when insulin still arrives, or stopped after the time that is shown. */
+export function treatmentsStoppedText(
+  stopped: TreatmentsStopped | null,
+  clock: LocalClock,
+  endDay: DayNumber,
+): string | null {
+  if (stopped === null || clock.dayOf(stopped.insulin) > endDay) return null
+  const when = (time: number): string => `${formatDay(clock.dayOf(time))}, ${formatClock(clock.minuteOf(time))}`
+  const carbs = stopped.carbs === null ? '' : ` The last carbs are from ${when(stopped.carbs)}.`
+  return `The last insulin record is from ${when(stopped.insulin)}, although glucose continues.${carbs} Insulin given after that is not known.`
+}
+
 export function insightText(insight: Insight, f: Formatter, hidesContext = false): InsightText {
   const { params: p } = insight
   switch (insight.ruleId) {

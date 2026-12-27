@@ -58,7 +58,7 @@ describe('storing records by day', () => {
 
   test('counts records and finds the newest one up to a time', async () => {
     await store([glucose('a', T0), glucose('b', T0 + HOUR), carbs('m', T0 + 2 * HOUR, 10)])
-    expect(await summarizeConnection(db, 'c')).toEqual({ records: 3, newest: T0 + 2 * HOUR })
+    expect(await summarizeConnection(db, 'c')).toMatchObject({ records: 3, newest: T0 + 2 * HOUR })
     expect(await newestTime(db.glucose, 'c', T0 + 1)).toBe(T0)
     expect(await newestTime(db.glucose, 'none', T0)).toBeNull()
   })
@@ -66,7 +66,7 @@ describe('storing records by day', () => {
   test('deletes everything from one connection only', async () => {
     await store([glucose('a', T0), carbs('m', T0, 10), glucose('b', T0, 100, 'other')])
     await deleteRecords(db, 'c')
-    expect(await summarizeConnection(db, 'c')).toEqual({ records: 0, newest: null })
+    expect(await summarizeConnection(db, 'c')).toEqual({ records: 0, newest: null, newestTreatment: null })
     expect((await summarizeConnection(db, 'other')).records).toBe(1)
   })
 })

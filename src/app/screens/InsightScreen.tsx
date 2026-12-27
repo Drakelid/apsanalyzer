@@ -6,6 +6,7 @@ import { AgpChart } from '../charts/AgpChart'
 import { DayTile } from '../charts/DayTiles'
 import { CONFIDENCE } from '../components/insights'
 import { usePeriod } from '../components/period'
+import { StoppedNotice } from '../components/StoppedNotice'
 import { LoadFailed, Loading, Notice, Screen, Section } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
 import { db, dismissalOf, isDismissed, useDismissals, useFormatter } from '../state/database'
@@ -29,6 +30,7 @@ export function InsightScreen({ insightKey }: InsightScreenProps) {
     <Screen title={title} intro={kind}>
       {state.status === 'loading' && <Loading />}
       {state.status === 'failed' && <LoadFailed />}
+      {reply !== null && <StoppedNotice reply={reply} endDay={reply.report.period.endDay} />}
       {reply !== null && (insight === undefined
         ? <NotFound insightKey={insightKey} report={reply.report} />
         : <InsightDetail insight={insight} report={reply.report} minuteOf={createClock(reply.offsets).minuteOf} f={f} />)}

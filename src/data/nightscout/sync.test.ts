@@ -71,7 +71,7 @@ describe('first import', () => {
     expect(await countStored(db.status)).toBe(1)
     expect(new Set(server.requests.map((r) => r.method))).toEqual(new Set(['GET']))
     expect(await db.connections.get(connection.id)).toMatchObject({ lastSuccess: NOW, lastFailure: null })
-    expect(await summarizeConnection(db, connection.id)).toEqual({ records: 203, newest: NOW })
+    expect(await summarizeConnection(db, connection.id)).toMatchObject({ records: 203, newest: NOW })
   })
 
   test('continues after an interruption without losing or repeating records', async () => {

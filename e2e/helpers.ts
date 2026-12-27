@@ -60,8 +60,8 @@ export async function expectNoOverflow(page: Page): Promise<void> {
   expect(extra, `sideways scroll on ${page.url()}`).toBeLessThanOrEqual(0)
 }
 
-/** Twenty days of made-up data in the form Nightscout sends it. */
-export function nightscoutData(now: number, isOpen = false): MockServer {
+/** Twenty days of made-up data in the form Nightscout sends it. Treatments can stop earlier than glucose. */
+export function nightscoutData(now: number, isOpen = false, treatmentsEnd = now): MockServer {
   const start = now - 20 * DAY
   const entries = Array.from({ length: (20 * DAY) / (5 * MINUTE) }, (_, i) => {
     const date = start + i * 5 * MINUTE
@@ -75,7 +75,7 @@ export function nightscoutData(now: number, isOpen = false): MockServer {
       { ...common, identifier: `b${i}`, eventType: 'Meal Bolus', insulin: 4, type: 'NORMAL' },
       { ...common, identifier: `c${i}`, eventType: 'Carb Correction', carbs: 40 },
     ]
-  }).flat()
+  }).flat().filter((t) => t.date <= treatmentsEnd)
   return createMockNightscout({ entries, treatments }, { now, token: TOKEN, version: '15.0.9', isOpen })
 }
 

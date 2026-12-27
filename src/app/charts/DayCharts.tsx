@@ -36,10 +36,14 @@ function steps(detail: DayDetail, key: 'delivered' | 'scheduled'): readonly Poin
   })
 }
 
-function basalSummary({ basal }: DayDetail): string {
+function basalSummary({ basal, insulin }: DayDetail): string {
   const total = (key: 'delivered' | 'scheduled'): string =>
     formatUnits(basal.reduce((sum, b) => sum + (b[key] * (b.end - b.start)) / HOUR, 0))
-  return `${total('delivered')} of basal was delivered and ${total('scheduled')} was scheduled.`
+  const isIncomplete = insulin !== null && !insulin.complete
+  return (
+    `${total('delivered')} of basal was delivered and ${total('scheduled')} was scheduled.` +
+    (isIncomplete ? ' The day is not complete. Where nothing was recorded, the scheduled rate is assumed.' : '')
+  )
 }
 
 function highestStatus(
@@ -93,6 +97,9 @@ export function DayCharts({ detail, minuteOf, f }: DayChartsProps) {
           </>
         )}
       </Plot>
+      {basal.length === 0 && samples.length > 0 && (
+        <p className="small muted">There are no insulin records for this day, so basal is not known.</p>
+      )}
       {basal.length > 0 && (
         <>
           <h3>Basal, units per hour</h3>
@@ -129,8 +136,8 @@ export function DayCharts({ detail, minuteOf, f }: DayChartsProps) {
         </>
       )}
       <ul className="legend">
-        <li><span className="swatch bg-series-2" />Carbs (g)</li>
-        <li><span className="swatch bg-series-1" />Bolus (U)</li>
+        {carbs.length > 0 && <li><span className="swatch bg-series-2" />Carbs (g)</li>}
+        {manual.length > 0 && <li><span className="swatch bg-series-1" />Bolus (U)</li>}
         {basal.length > 0 && <li><span className="swatch line bg-series-1" />Delivered basal</li>}
         {basal.length > 0 && <li><span className="swatch line bg-muted" />Scheduled basal (dashed)</li>}
         {smbs.length > 0 && <li><span className="swatch bg-ink" />SMB, short marks below the basal</li>}

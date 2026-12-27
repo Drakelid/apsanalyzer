@@ -7,6 +7,7 @@ import {
   createInsight,
   found,
   isCurrent,
+  isInsulinMissing,
   missingData,
   type Rule,
   type RuleContext,
@@ -179,6 +180,7 @@ export const unannouncedMeals: Rule = {
     if (missing) return missing
     const { noCarbsMin, minCount } = ctx.config.unannounced
     const hits = fastRises(ctx).filter(({ start }) => {
+      if (isInsulinMissing(ctx, start.time, start.time + 1)) return false
       const near = ctx.input.carbs.some((c) => Math.abs(c.time - start.time) <= noCarbsMin * MINUTE)
       const absorbing = ctx.meals.some((m) => start.time >= m.time && start.time < m.time + m.windowMs)
       // A rise out of a low is usually its treatment, which L3 covers.
@@ -245,6 +247,7 @@ export const earlyLowLateHigh: Rule = {
     const bolused = ctx.meals.flatMap((meal) =>
       meal.bolusAt === null || meal.hasNausea ? [] : [{ meal, bolusAt: meal.bolusAt }],
     )
+    if (bolused.length < minCount) return { kind: 'notEnoughData', reason: 'events' }
     const hits = bolused.flatMap(({ meal, bolusAt }) => {
       const low = ctx.lows.find(
         (e) => e.start >= bolusAt && e.start - bolusAt <= lowWithinMin * MINUTE,

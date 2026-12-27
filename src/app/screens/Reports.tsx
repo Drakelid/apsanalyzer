@@ -9,6 +9,7 @@ import { RangeBar, ThinRangeBar } from '../charts/RangeBar'
 import { DayCalendar, dayPath, DayTile } from '../charts/DayTiles'
 import { BasalChart, Heatmap, MealChart, OverlayChart, TrendChart } from '../charts/SmallCharts'
 import { PeriodPicker, usePeriod } from '../components/period'
+import { StoppedNotice } from '../components/StoppedNotice'
 import { DataQuality, RangeChange, StatList } from '../components/stats'
 import { LoadFailed, Loading, NoData, Notice, Screen, Section, Segments, Select } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
@@ -83,6 +84,7 @@ interface ReportContentProps {
 function ReportContent({ id, reply, f }: ReportContentProps) {
   const { report } = reply
   if (report.parts.every((p) => p.metrics === null)) return <NoData />
+  const stopped = <StoppedNotice reply={reply} endDay={report.period.endDay} />
   switch (id) {
     case 'range':
       return <RangeReport report={report} f={f} />
@@ -101,9 +103,9 @@ function ReportContent({ id, reply, f }: ReportContentProps) {
     case 'episodes':
       return <EpisodesReport report={report} f={f} minuteOf={createClock(reply.offsets).minuteOf} />
     case 'insulin':
-      return <InsulinReport report={report} hasOtherConcentration={reply.hasOtherConcentration} />
+      return <>{stopped}<InsulinReport report={report} hasOtherConcentration={reply.hasOtherConcentration} /></>
     case 'meals':
-      return <MealsReport report={report} f={f} />
+      return <>{stopped}<MealsReport report={report} f={f} /></>
   }
 }
 
@@ -348,7 +350,7 @@ interface InsulinReportProps {
 function InsulinReport({ report, hasOtherConcentration }: InsulinReportProps) {
   const complete = report.insulin.filter((d) => d.complete)
   if (complete.length === 0) return <NoData>There are no days with complete insulin records. This needs boluses, temporary basals and a profile.</NoData>
-  const average = (key: 'total' | 'basal' | 'manual' | 'smb'): number => complete.reduce((sum, d) => sum + d[key], 0) / complete.length
+  const average = (key: 'total' | 'basal' | 'manual' | 'smb'): number => complete.reduce((sum, d) => sum + (d[key] ?? 0), 0) / complete.length
   const total = average('total')
   const share = (key: 'basal' | 'manual' | 'smb'): string => `${formatUnits(average(key))}, ${total === 0 ? 0 : Math.round((average(key) / total) * 100)}%`
   return (
@@ -360,7 +362,7 @@ function InsulinReport({ report, hasOtherConcentration }: InsulinReportProps) {
           <div><dt>Basal</dt><dd>{share('basal')}</dd></div>
           <div><dt>Manual boluses</dt><dd>{share('manual')}</dd></div>
           <div><dt>SMB</dt><dd>{share('smb')}</dd></div>
-          {report.loopShare !== null && <div><dt>Loop running</dt><dd>{formatPercent(report.loopShare * 100)}<span className="note">of the last 14 days of the period</span></dd></div>}
+          {report.loopShare !== null && <div><dt>Loop running</dt><dd>{formatPercent(report.loopShare * 100)}<span className="note">of the time with records in the last 14 days of the period</span></dd></div>}
         </dl>
       </Section>
       {report.basalHours.length > 0 && (

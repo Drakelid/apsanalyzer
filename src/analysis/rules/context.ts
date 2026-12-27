@@ -1,5 +1,5 @@
 import { findEpisodes, markCompression, statusAt, type Episode } from '../episodes'
-import { buildBasal, insulinDays, type BasalSegment, type InsulinDay } from '../insulin'
+import { buildBasal, insulinDays, insulinGaps, knownBasal, overlapMs, type Span, type BasalSegment, type InsulinDay } from '../insulin'
 import { findMeals, type Meal } from '../meals'
 import {
   coverageOf,
@@ -51,6 +51,8 @@ export interface RuleContext {
   readonly meals: readonly Meal[]
   readonly basal: readonly BasalSegment[]
   readonly insulin: readonly InsulinDay[]
+  /** Times without insulin records. Use `isInsulinMissing`. */
+  readonly insulinGaps: readonly Span[]
   readonly available: ReadonlySet<DataType>
   readonly pregnancy: Pregnancy | null
   /** First day after a birth. Older data says little about current needs. */
@@ -139,7 +141,10 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
   )
   const basalFrom = Math.max(firstRecord, input.asOf - 400 * DAY)
   const basalTo = Math.min(input.asOf, to)
-  const basal = Number.isFinite(firstRecord) ? buildBasal(input, clock, basalFrom, basalTo) : []
+  const gaps = insulinGaps(input)
+  const basal = Number.isFinite(firstRecord)
+    ? knownBasal(gaps, buildBasal(input, clock, basalFrom, basalTo))
+    : []
   const evidence = { samples, status: input.loopStatus, carbs: input.carbs, basal }
   const allLows = findEpisodes(samples, 'low', targetsOn)
     .filter((e) => isInPeriod(e.day, window))
@@ -166,6 +171,7 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
     ),
     basal,
     insulin: insulinDays(input, clock, basal, { startDay: insulinFrom, endDay }),
+    insulinGaps: gaps,
     available: availableData(input),
     pregnancy:
       input.context.find((c): c is Pregnancy => c.kind === 'pregnancy' && isActiveOn(c, endDay)) ??
@@ -181,6 +187,14 @@ export function contextForToday(ctx: RuleContext): RuleContext {
   const today = ctx.clock.dayOf(ctx.input.asOf)
   if (ctx.window.endDay >= today) return ctx
   return buildContext({ ...ctx.input, period: { startDay: today, endDay: today } }, ctx.config)
+}
+
+/**
+ * Whether records stopped for a while, so that nothing recorded does not mean that nothing happened.
+ * Never true for someone who has no insulin data at all.
+ */
+export function isInsulinMissing(ctx: RuleContext, start: number, end: number): boolean {
+  return ctx.available.has('insulin') && ctx.insulinGaps.some((gap) => overlapMs(gap, { start, end }) > 0)
 }
 
 export function windowDays(ctx: RuleContext): readonly DayNumber[] {
