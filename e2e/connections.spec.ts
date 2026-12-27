@@ -1,0 +1,148 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+import { nightscoutData, serveNightscout, SITE, startDemo, TOKEN, watch } from './helpers'
+
+test.use({ serviceWorkers: 'block' })
+
+async function openForm(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.getByRole('checkbox', { name: /not for treatment decisions/ }).check()
+  await page.getByRole('button', { name: 'Connect Nightscout' }).click()
+  await expect(page.getByRole('heading', { name: 'Connect Nightscout' })).toBeVisible()
+}
+
+async function fillForm(page: Page, token = TOKEN): Promise<void> {
+  await page.getByLabel('Address of your Nightscout site').fill(SITE)
+  await page.getByLabel('Access token').fill(token)
+  await page.getByRole('button', { name: 'Test and save' }).click()
+}
+
+test('connects to Nightscout, imports the history and never writes', async ({ page, context }) => {
+  const server = nightscoutData(Date.now())
+  // There is no loop data, so the test passes with a note.
+  await serveNightscout(context, server, true)
+  const seen = watch(page)
+  await openForm(page)
+  await fillForm(page)
+  await expect(page.getByText('The connection works, with notes')).toBeVisible()
+  await page.getByRole('button', { name: 'Save anyway' }).click()
+  await expect(page.getByText(/Synced 0 min ago/)).toBeVisible()
+  await page.goto('/#/')
+  await expect(page.getByText('in range', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Key figures' })).toBeVisible()
+
+  expect(seen.errors).toEqual([])
+  expect([...seen.hosts].sort()).toEqual(['localhost:4173', new URL(SITE).host])
+  expect(server.requests.filter((r) => r.method !== 'GET')).toEqual([])
+  expect([...seen.methods].filter((m) => m !== 'GET' && m !== 'OPTIONS')).toEqual([])
+})
+
+test('does not store the token in readable form', async ({ page, context }) => {
+  await serveNightscout(context, nightscoutData(Date.now()), true)
+  await openForm(page)
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Save anyway' }).click()
+  await expect(page.getByText(/Synced/)).toBeVisible()
+  const stored = await page.evaluate(async () => {
+    const open = indexedDB.open('aps-analyzer')
+    const db = await new Promise<IDBDatabase>((resolve) => { open.onsuccess = () => resolve(open.result) })
+    const read = (store: string): Promise<unknown[]> =>
+      new Promise((resolve) => {
+        const request = db.transaction(store).objectStore(store).getAll()
+        request.onsuccess = () => resolve(request.result)
+      })
+    const names = [...db.objectStoreNames].filter((n) => !['glucose', 'treatments', 'status'].includes(n))
+    const all = await Promise.all(names.map(read))
+    const secrets = (await read('secrets')) as { data: ArrayBuffer }[]
+    return JSON.stringify(all) + JSON.stringify(localStorage) + secrets.map((s) => new TextDecoder().decode(s.data)).join()
+  })
+  expect(stored).not.toContain(TOKEN)
+})
+
+test('explains what to do when the site does not allow the app', async ({ page, context }) => {
+  await serveNightscout(context, nightscoutData(Date.now()), false)
+  await openForm(page)
+  await fillForm(page)
+  await expect(page.getByText('The connection does not work yet')).toBeVisible()
+  await expect(page.getByText('CORS_ALLOW_ORIGIN')).toBeVisible()
+  await expect(page.getByText('http://localhost:4173')).toBeVisible()
+  await page.getByRole('button', { name: 'Save without syncing' }).click()
+  await expect(page.getByText('Not tested yet, so nothing is synced')).toBeVisible()
+})
+
+test('reports a wrong token, and refuses an address without https', async ({ page, context }) => {
+  await serveNightscout(context, nightscoutData(Date.now()), true)
+  await openForm(page)
+  await fillForm(page, 'wrong-token')
+  await expect(page.getByText(/The access token was not accepted/)).toBeVisible()
+  await page.getByLabel('Address of your Nightscout site').fill('http://nightscout.example.test')
+  await page.getByRole('button', { name: 'Test and save' }).click()
+  await expect(page.getByText('It must start with https://.', { exact: false }).first()).toBeVisible()
+})
+
+test('imports a file after the columns are confirmed', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('checkbox', { name: /not for treatment decisions/ }).check()
+  await page.getByRole('button', { name: 'Import a file' }).click()
+  const start = Date.now() - 6 * 86_400_000
+  const rows = Array.from({ length: 1600 }, (_, i) => {
+    const time = new Date(start + i * 5 * 60_000)
+    return `${time.toISOString().slice(0, 16).replace('T', ' ')},${(7 + 2 * Math.sin(i / 40)).toFixed(1)}`
+  })
+  await page.getByLabel('File').setInputFiles({
+    name: 'export.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(['Timestamp,Glucose (mmol/L)', ...rows].join('\n')),
+  })
+  await expect(page.getByText(/1600 glucose values/)).toBeVisible()
+  await page.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(page.getByText('1600 records imported.')).toBeVisible()
+  await page.getByRole('link', { name: 'Go to the overview' }).click()
+  await expect(page.getByRole('heading', { name: 'Key figures' })).toBeVisible()
+})
+
+test('a backup brings back settings after the browser has deleted everything', async ({ page }) => {
+  await startDemo(page)
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'mg/dL' }).click()
+  await page.getByLabel('Password for the backup').fill('a long password')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save backup file' }).click(),
+  ])
+  const text = await readFile(await download.path(), 'utf8')
+  expect(text).not.toContain('Demo data')
+
+  await page.goto('about:blank')
+  await page.goto('/icon.svg')
+  await page.evaluate(
+    () => new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('aps-analyzer')
+      request.onsuccess = resolve
+      request.onerror = reject
+    }),
+  )
+  await page.goto('/')
+  await expect(page.getByText('The browser has deleted this app’s data.')).toBeVisible()
+  await page.getByLabel('Backup file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+  await page.getByLabel('Password of the backup').fill('not the password')
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.getByText(/The password is wrong/)).toBeVisible()
+  await page.getByLabel('Password of the backup').fill('a long password')
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+  await page.goto('/#/connections')
+  await expect(page.getByRole('link', { name: /Demo data/ })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByRole('button', { name: 'mg/dL' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('deleting everything leaves nothing behind', async ({ page }) => {
+  await startDemo(page)
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Delete everything' }).click()
+  await page.getByRole('button', { name: 'Delete everything' }).click()
+  await expect(page.getByRole('button', { name: 'Try with demo data' })).toBeVisible()
+  await expect(page.getByText('The browser has deleted this app’s data.')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+})
