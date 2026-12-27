@@ -1,0 +1,91 @@
+# Hosting APS Analyzer
+
+The app is a folder of static files. The host only delivers those files and never receives health data. The phone's browser talks directly to Nightscout.
+
+You need:
+
+- a web host with HTTPS. Offline use and saved tokens do not work without it.
+- a domain or subdomain used only for this app, for example `aps.example.com`. Everything on the same address shares browser storage, so another site there could read the app's data.
+- a Nightscout site with HTTPS, version 15.0.9 or later.
+
+## 1. Build the app
+
+```sh
+pnpm install
+pnpm build
+```
+
+Upload the contents of `dist/`. The app also works in a subfolder. Do not put a Nightscout address or token in the build: users enter them in the app.
+
+## 2. Set headers on the host
+
+The build already contains a Content Security Policy. Some protections can only be set by the host:
+
+| Header | Value | Why |
+|---|---|---|
+| `Content-Security-Policy` | `frame-ancestors 'none'` | Stops other sites from showing the app inside theirs. This part has no effect when set in the page itself |
+| `X-Content-Type-Options` | `nosniff` | Files are only used as the type they are sent as |
+| `Referrer-Policy` | `no-referrer` | Other sites are not told where a request came from |
+| `Strict-Transport-Security` | `max-age=31536000` | The browser always uses HTTPS |
+| `Cache-Control` for `index.html` and `sw.js` | `no-cache` | Updates are found. Files in `assets/` have a new name for each version and can be cached for a year |
+
+Example for nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name aps.example.com;
+    # ssl_certificate and ssl_certificate_key go here
+    root /var/www/aps-analyzer;
+
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Cache-Control "no-cache" always;
+}
+```
+
+This example uses `no-cache` for every file, which is simple and safe: the browser asks each time whether a file has changed.
+
+## 3. Allow the app in Nightscout
+
+Browsers block requests from one address to another unless the receiving site allows them. Change these settings where Nightscout is hosted:
+
+| Setting | Value |
+|---|---|
+| `ENABLE` | Add the word `cors` to the list that is already there |
+| `CORS_ALLOW_ORIGIN` | The address of the app, for example `https://aps.example.com`, with no slash at the end |
+
+Restart Nightscout afterwards. Avoid `*` as the value, because it allows every website.
+
+## 4. Make a token
+
+1. In Nightscout, open **Admin Tools**.
+2. Under **Subjects**, add a subject with the role `readable`.
+3. Copy its access token and enter it in the app under **Connections**.
+
+Never use `API_SECRET`. It gives full control of the site, and the app does not need it. If a phone is lost, delete the subject in Nightscout and the token stops working.
+
+## If the connection test fails
+
+A browser does not say why a request was blocked, so "cannot be reached" can mean any of these:
+
+- The address is wrong, or Nightscout is asleep or stopped. Open the address in the browser to check.
+- `cors` is missing in `ENABLE`, or `CORS_ALLOW_ORIGIN` does not match the app's address exactly.
+- Nightscout was not restarted after the change.
+- A login page or firewall in front of Nightscout stops the request.
+
+If you cannot change these settings, serve the app from the same address as Nightscout through a reverse proxy, for example under `/analyzer/`. The browser then allows the requests. The drawback is that Nightscout and the app share browser storage.
+
+## Who can open the app
+
+Anyone who knows the address can open the app, but they see an empty app and not your data. Offering it openly may count as distributing it, with regulatory consequences described in section 9 of [SPEC.md](../SPEC.md). Restrict access while the project is private. If you put a login in front of the app, check that adding it to the home screen and offline use still work, because this has not been tested.
+
+## Pregnancy mode
+
+Pregnancy mode is left out unless the app is built with `VITE_PREGNANCY_MODE=on`. Turn it on only for clinical review and testing. Section 9 of the specification requires review by a clinician with experience of diabetes in pregnancy before anyone relies on it.
+
+## Updates
+
+Build again and replace the files. The app asks the user before it switches to the new version. Data in the browser is kept.

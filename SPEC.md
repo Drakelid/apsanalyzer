@@ -1,6 +1,6 @@
 # APS Analyzer: Project Specification
 
-Status: draft 3, 2026-12-27. Draft 2 was accepted by the project owner. Draft 3 adds user-managed connections and changes the app from an Android package (APK) to a web app, because an APK cannot be installed on the phone it is meant for. The clinical review of pregnancy mode (section 9) is still open. "APS Analyzer" is a working name.
+Status: draft 4, 2026-12-27. Draft 2 was accepted by the project owner. Draft 3 added user-managed connections and changed the app from an Android package (APK) to a web app, because an APK cannot be installed on the phone it is meant for. Draft 4 records what was decided while building version 0.1. Section 11 lists what is built and what still has to be checked. The clinical review of pregnancy mode (section 9) is still open. "APS Analyzer" is a working name.
 
 ## 1. Summary
 
@@ -92,6 +92,8 @@ AAPS keeps its database in private storage. Its documentation says the database 
 1. Call `GET /api/v3/{collection}/history/{lastModified}`, starting from the recorded server time.
 2. Upsert by `identifier`. Documents with `isValid: false` are deletions and must be removed from analysis.
 3. Move the cursor forward only after the page is committed to the local database.
+4. Documents written through the older API have no change time, so read the two days before the last sync again each time, and six hours for `devicestatus`. The profile store is read again once a day.
+5. Search treatments by both `date` and `created_at`, because older documents have only the second one.
 
 **Limits and scheduling**
 
@@ -136,7 +138,7 @@ The **Connections** screen is where users set up everything the app reads from. 
 
 **Using several sources**
 
-- For each data type (glucose, insulin, carbs, profiles, loop status) the user picks one main source. The app suggests one.
+- For each data type (glucose, insulin, carbs, profiles, loop status) the user picks one main source. The app suggests the oldest connection that is still updated, meaning that its newest record is at most 2 days older than the newest one from any source. Profiles follow the insulin source unless the user chooses otherwise.
 - Other sources only fill gaps in glucose. Insulin and carbs are never merged from two sources, because a duplicated dose would make totals and insights wrong.
 - Every record keeps its source, and the day view can show it.
 
@@ -154,7 +156,7 @@ Reports and insights without enough data say which data type is missing and link
 
 - Read CSV or JSON from the phone. Show a preview, let the user confirm columns, unit, date format and time zone, then import.
 - Importing the same file twice must not create duplicates.
-- Start with exports from Nightscout, Tidepool, Dexcom Clarity and LibreView. The formats have not been checked yet, so collect anonymised samples before building each one.
+- Start with exports from Nightscout, Tidepool, Dexcom Clarity and LibreView. The app recognises their columns from public descriptions, but no real export has been tried, so the user always confirms the columns. Collect anonymised samples to check each format.
 
 **Connector design**
 
@@ -162,14 +164,15 @@ Each source is a connector with the same interface. Adding one must not require 
 
 ```ts
 interface Connector {
-  readonly id: string
+  readonly id: ConnectorId
   readonly fields: readonly ConnectionField[]   // drives the setup form
   readonly provides: readonly DataType[]
-  readonly needsServer: boolean
-  test(settings: ConnectionSettings): Promise<TestReport>
-  fetchChanges(settings: ConnectionSettings, cursor: SyncCursor): AsyncIterable<RecordBatch>
+  test(settings: ConnectionSettings, now: number): Promise<TestReport>
+  fetchChanges(request: SyncRequest): AsyncIterable<SyncStep>
 }
 ```
+
+A `SyncRequest` holds the settings, the saved sync state, how many days to import and the current time. Each `SyncStep` holds a batch of records, the new state and the progress. The records and the state are stored in one transaction, so an interrupted sync continues where it stopped.
 
 Connectors have no method for writing data.
 
@@ -221,12 +224,15 @@ In this document, *lower limit* and *upper limit* mean the in-range limits of th
 
 **Calculation rules**
 
-- Weight each reading by the time it covers, up to a maximum of 10 minutes. CGMs report at different intervals, so counting readings gives wrong percentages when sources are mixed.
-- Do not interpolate gaps longer than 15 minutes.
+- Weight each reading by the time it covers, up to a maximum of 16 minutes. CGMs report at different intervals, so counting readings gives wrong percentages when sources are mixed. The maximum lets sensors that report every 15 minutes reach full coverage.
+- Do not fill longer gaps. They count as missing data.
 - Coverage is covered time ÷ total time. Mark period metrics as unreliable below 70% coverage or 14 days, but still show them.
 - A low episode starts after 15 minutes below the lower limit and ends after 15 minutes at or above it.
 - AGP shows the median with 25–75% and 5–95% bands by local time of day. Section 7.1 defines the calculation.
 - Exclude days with less than 70% coverage from daily comparisons.
+- Round each reading to a whole mg/dL before placing it in a range, so that 10.0 mmol/L counts as in range.
+- Insulin totals use complete days only. A day is not complete if 5 hours or more pass without any treatment record, even if loop status keeps arriving. An extended bolus (AAPS uploads it as a Combo Bolus) is spread over its duration.
+- An episode belongs to the time it starts, also when it crosses midnight or the start of the period.
 
 ## 6. Insight engine
 
@@ -249,24 +255,26 @@ These thresholds are starting points chosen for this spec, not clinical standard
 | L3 | High after treating a low | Above the upper limit within 2 hours of at least 30% of lows, and at least 3 times |
 | H1 | Recurring highs at a time of day | Block median above the upper limit on at least 50% of days |
 | H2 | Meal period with a large rise | Median rise above 80 mg/dL (50 in pregnancy) across at least 7 clean meals in that period |
-| H3 | Bolus timing | Lower median peak when bolusing at least 10 minutes before eating, with at least 8 meals in each group. Often suppressed, see section 6.7 |
-| H4 | Possible unannounced meals | Rise of at least 54 mg/dL in 60 minutes, at least 5 times, with no carbs within 60 minutes and no earlier meal still inside its absorption window |
+| H3 | Bolus timing | Median rise at least 20 mg/dL smaller when bolusing at least 10 minutes before eating, with at least 8 meals in each group. Often suppressed, see section 6.7 |
+| H4 | Possible unannounced meals | Rise of at least 54 mg/dL in 60 minutes, at least 5 times, with no carbs within 60 minutes and no earlier meal still inside its absorption window. Rises out of a low do not count, because people often treat lows without logging the carbs |
 | M1 | Meals seem to absorb slowly | Peak more than 2 hours after eating, or a second rise after 3 hours, in at least 50% of 7 or more clean meals |
 | M2 | Early low, then late high | A low within 2 hours of a meal bolus, then above the upper limit 3–8 hours after the meal, at least 3 times |
-| N1 | Insulin needs falling in pregnancy | See section 6.6 |
+| N1 | Insulin needs falling in pregnancy | See section 6.6. Always judged for today, whatever period is on screen |
 | B1 | Loop consistently compensating | In a fasting block, delivered insulin differs from scheduled basal by at least 20%, in the same direction, on at least 60% of 7 or more eligible days |
 | B2 | Overnight drift | Consistent rise or fall of at least 30 mg/dL from 00:00 to 06:00 on at least 60% of 7 or more eligible nights |
 | T1 | Total daily dose has shifted | 7-day mean differs by at least 20% from the previous 28 days |
 | S1 | Glucose rises with site age | Mean on day 3 onward at least 15 mg/dL above days 1–2, across at least 5 site changes |
 | C1 | Effect of a profile change | At least 7 usable days on each side of the change |
-| O1 | Loop running less than expected | Closed loop below 90% of the time, or repeated status gaps |
+| O1 | Loop running less than expected | Closed loop below 90% of the time, or at least 7 status gaps of 30 minutes or more. Time after the newest synced record does not count |
+| E1 | Lows after exercise | A low within 12 hours of at least 30% of recorded exercise sessions, and at least 3 times |
 | P1 | Improvement | A main metric improved against the previous period, with no increase in lows |
 
 **Definitions**
 
 - **Absorption window:** the time a meal is assumed to affect glucose. 4 hours by default, 6 hours with slow absorption, or a custom value from 3 to 10 hours. For extended carbs, it runs from the first entry to 2 hours after the last one, if that is longer.
-- **Clean meal:** at least 10 g of carbs, no other carbs inside the absorption window, and at least 80% glucose coverage from 30 minutes before the meal to the end of the window. Extended carbs belonging to the same meal do not count as other carbs.
+- **Clean meal:** at least 10 g of carbs, no other carbs inside the absorption window, and at least 80% glucose coverage from 30 minutes before the meal to the end of the window. Extended carbs belonging to the same meal do not count as other carbs. Small amounts taken for a low do not either, but the curve after them is left out of rules about the size and timing of the rise.
 - **Fasting block:** every earlier meal is past its absorption window, no manual bolus in the previous 4 hours, no temporary target, closed loop active, and COB is zero where the loop reports it.
+- **Days with illness:** left out of every rule except N1 and O1. If they fill most of the window, the rules report too little data.
 - **Delivered insulin in a fasting block:** temp or scheduled basal actually delivered, plus SMBs.
 
 Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or site periods. Show the result only when the 95% interval excludes zero. For C1, if the interval includes zero, say "no clear difference yet".
@@ -277,7 +285,7 @@ Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or
 - **Medium:** the trigger is met, with coverage of at least 70%.
 - **Below that:** not shown.
 
-Rank safety first: N1, then lows (including M2), loop operation, highs, settings evidence, and improvements. Within a group, sort by time affected. If a low and a high insight cover the same block, show them as one insight about variability. A dismissed insight stays hidden for 14 days unless it gets clearly worse.
+Rank safety first: N1, then lows (including M2), loop operation, highs, settings evidence, and improvements. Within a group, sort by time affected. If a low insight covers the whole block of a high insight, show them as one insight about variability. A dismissed insight stays hidden for 14 days unless it gets clearly worse.
 
 ### 6.4 Insight content
 
@@ -295,7 +303,7 @@ The app may name the setting to review. It must not state a direction or an amou
 
 ### 6.5 Data caveats to surface
 
-- **Possible compression low:** a sharp overnight fall and recovery within about 60 minutes, with little active insulin. Flag it and let the user exclude it, but do not remove it automatically.
+- **Possible compression low:** a low of at most 60 minutes that starts between 22:00 and 07:00, falls and recovers by at least 20 mg/dL within 20 minutes on each side, and has at most 0.5 U of active insulin where the loop reports it. Flag it and let the user exclude it, but do not remove it automatically.
 - **Missing carb entries:** if H4 triggers, lower the confidence of meal and settings insights.
 - **Mixed settings:** if the profile changed during the window, say so on affected insights.
 - **Changes the app cannot see:** some AAPS settings may not reach Nightscout. C1 always lists what the app could not check.
@@ -385,9 +393,9 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 - There are no notifications in version 1. A weekly summary is shown the first time the app is opened each week.
 - The app name, icon and browser tab title contain no health information and never mention pregnancy.
 - Design for phones first, from 360 px wide, and also support computers.
-- Support screen readers (TalkBack and VoiceOver), large text and dark mode, and meet WCAG 2.2 level AA. Never use colour alone to show a glucose range. Every chart has a text summary.
+- Support screen readers (TalkBack and VoiceOver), large text and dark mode, and meet WCAG 2.2 level AA. Never use colour alone to show a glucose range. In the heatmap, triangles point down for lows and up for highs. Every chart has a text summary.
 - English first, with all text in resource files for translation.
-- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (metrics, AGP, data quality), then insights and daily graphs. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used.
+- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (metrics, AGP, data quality), then insights and daily graphs. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used, and leaves out patterns that would reveal the context (N1, M1, M2 and slow meals in H2). The screen says how many were left out. The PDF always prints in light colours.
 
 ### 7.1 Standard reports
 
@@ -404,7 +412,7 @@ All reports share one period selector, use the active target profile, show data 
 | **Trends** | TIR, time below range, mean, CV and total daily dose per week, with profile changes marked | 2 |
 | **Lows and highs** | Number of episodes, duration, lowest or highest value, time of day, time to recover | 3 |
 | **Insulin** | Total daily dose, share of basal, manual bolus and SMB, delivered against scheduled basal by hour | 3 |
-| **Meals** | Median glucose curve by meal period, peak, time to peak, 1- and 2-hour values, late rise | 4 |
+| **Meals** | Median glucose curve by meal period, peak, time to peak, 1- and 2-hour values, late rise. Based on clean meals when there are at least 3, otherwise on all meals up to the next one, and labelled so | 4 |
 
 **Time in range**
 
@@ -413,7 +421,7 @@ All reports share one period selector, use the active target profile, show data 
 - Goals are marked next to the bar. Whether a goal is met is shown with text or an icon as well as colour.
 - Change from the previous period of equal length is shown in percentage points.
 - Breakdowns by day, weekday, and time of day: night 00–06, morning 06–12, afternoon 12–18, evening 18–24. The user can change these blocks.
-- Rounded percentages must add up to 100. A band that is above zero but rounds to zero is shown as "<1%", never as "0%".
+- A band above zero but below 1% is shown as "<1%", never as "0%" or "1%". The other bands are whole numbers that add up to their own rounded total.
 
 **Ambulatory glucose profile**
 
@@ -454,35 +462,47 @@ Data flow: connector, schema validation, IndexedDB, immutable domain types, `src
 ```ts
 interface AnalysisInput {
   readonly period: Period
+  readonly asOf: number                       // the time the analysis describes
+  readonly offsets: readonly OffsetSegment[]  // local time, also on journeys
   readonly glucose: readonly GlucoseReading[]
   readonly boluses: readonly Bolus[]          // type: manual, smb, priming
   readonly carbs: readonly CarbEntry[]
-  readonly basal: readonly BasalSegment[]     // delivered and scheduled rate
+  readonly tempBasals: readonly TempBasal[]
   readonly profiles: readonly ProfileSegment[]
   readonly loopModes: readonly LoopModeSegment[]
+  readonly loopStatus: readonly LoopStatus[]
   readonly events: readonly TherapyEvent[]
+  readonly tempTargets: readonly TempTarget[]
   readonly targets: readonly TargetSegment[]  // dated, so each day uses its own targets
   readonly context: readonly HealthContext[]  // pregnancy, after birth, slow absorption, illness
-  readonly mealTags: readonly MealTag[]       // slow meal, nausea or vomiting
+  readonly tags: readonly UserTag[]           // slow meal, nausea, exercise, poor sleep, ignored low
+  readonly absorptionHours: number
+  readonly mealStarts: MealStarts
+  readonly blockStarts: BlockStarts
 }
 
 type RuleOutcome =
-  | { readonly kind: 'found'; readonly insight: Insight }
+  | { readonly kind: 'found'; readonly insights: readonly Insight[] }
   | { readonly kind: 'noPattern' }
-  | { readonly kind: 'notEnoughData'; readonly reason: string }
+  | { readonly kind: 'notEnoughData'; readonly reason: DataType | 'coverage' | 'events' | 'days' }
+  | { readonly kind: 'suppressed'; readonly reason: 'slowAbsorption' | 'pregnancy' }
 
-interface InsightRule {
-  readonly id: string
-  readonly version: number
-  evaluate(input: AnalysisInput, config: RuleConfig): RuleOutcome
+interface Rule {
+  readonly id: RuleId
+  readonly category: InsightCategory
+  evaluate(context: RuleContext): RuleOutcome
 }
 ```
 
-`notEnoughData` is separate from `noPattern` so the app never presents missing data as good news.
+`RuleContext` is worked out once from the input and holds what several rules need, such as episodes, meals and delivered basal. A rule can return several insights, for example one for each time of day.
+
+`notEnoughData` is separate from `noPattern` so the app never presents missing data as good news. `suppressed` means that a rule was left out on purpose, and the app says why.
 
 ### 8.3 Local storage
 
-IndexedDB stores: `connection`, `sourcePreference`, `glucose`, `bolus`, `carbs`, `tempBasal`, `profileSwitch`, `profileStore`, `loopMode`, `therapyEvent`, `tempTarget`, `loopStatus`, `syncCursor`, `insightState`, `targetSegment`, `healthContext`, `mealTag`. Index by timestamp, with a unique key made of the connection and the source's own record identifier. Records that fail validation are skipped, counted and shown in sync status.
+IndexedDB stores: `connections`, `syncStates`, `glucose`, `treatments`, `status`, `profiles`, `targets`, `contexts`, `tags`, `dismissals`, `preferences`, `secrets`, `keys`. Records that fail validation are skipped, counted and shown in sync status.
+
+`glucose`, `treatments` and `status` hold one row for each connection and UTC day, with all records of that day inside. With one row for each reading, 90 days took 9 seconds to open on the development computer, because the browser charges for every row it reads. Inside a row, a record is identified by the connection and the source's own identifier, so importing it twice changes nothing.
 
 **The browser can delete this data,** for example when storage is low, when the user clears browsing data, or after a period without use in Safari.
 
@@ -570,6 +590,20 @@ Coverage: at least 90% for `src/analysis` and 80% overall. Never commit real hea
 | **5. Pregnancy mode** | N1, pregnancy rule changes, after-birth phase. Hidden in the app until this milestone is done | Pregnancy tests pass and the clinical review in section 9 is complete |
 | **6. Connector server** | Server from section 4.7, with one connector at a time, starting with the one users need most | Security review passed, and the app still works without the server |
 | **7. Version 1.1** | Exercise and sleep tags, exercise insights | App works fully without any tags |
+
+**Status of version 0.1, 2026-12-27**
+
+| Milestone | Built | Still to check or build |
+|---|---|---|
+| 1 | Yes | Open on the actual phone, import from a real Nightscout, compare five days |
+| 2 | Yes | Compare time in range with AAPS Statistics. Try real export files |
+| 3 | Yes | Review thresholds on at least 30 days of real data |
+| 4 | Yes | Review of a real clinic report |
+| 5 | Yes, turned off | Clinical review. Until then the mode is left out of the app |
+| 6 | No | Choice of sources, their terms and registration |
+| 7 | Yes | Try with real exercise records |
+
+Speed on a mid-range phone and use with TalkBack and VoiceOver have not been tested either.
 
 After version 1, consider background sync and notifications through the connector server, and an optional natural-language question feature. The last one would need explicit consent for any data leaving the phone, and must explain results from `src/analysis` rather than generate its own.
 
