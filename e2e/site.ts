@@ -17,18 +17,14 @@ export interface Site {
   readonly address: string
   /** From now on, the site has a newer version of the app. */
   readonly publish: () => void
-  /** How often the browser has asked for the file that shows whether there is a new version. */
-  readonly versionChecks: () => number
   readonly close: () => Promise<void>
 }
 
 /** Serves a build from an address of its own, so that a new version does not disturb other tests. */
 export async function serveBuild(folder: string): Promise<Site> {
   let version = 1
-  let checks = 0
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname
-    if (path === WORKER) checks++
     const file = normalize(join(folder, path === '/' ? 'index.html' : path))
     if (!file.startsWith(folder + sep)) {
       response.writeHead(404).end()
@@ -46,7 +42,6 @@ export async function serveBuild(folder: string): Promise<Site> {
   return {
     address: `http://localhost:${(server.address() as AddressInfo).port}`,
     publish: () => { version++ },
-    versionChecks: () => checks,
     close: async () => {
       server.closeAllConnections()
       await new Promise((resolve) => server.close(resolve))

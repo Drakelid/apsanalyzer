@@ -43,6 +43,14 @@ test('offers a new version, and keeps the data when it is installed', async ({ p
 })
 
 test('looks for a new version when the app comes back to the front', async ({ page, site }) => {
+  // Browsers also check on their own, about a second after a page loads. Only what the app asks counts.
+  await page.addInitScript(() => {
+    const update = ServiceWorkerRegistration.prototype.update
+    ServiceWorkerRegistration.prototype.update = function () {
+      document.documentElement.dataset.checks = String(Number(document.documentElement.dataset.checks ?? 0) + 1)
+      return update.call(this)
+    }
+  })
   await page.clock.install()
   await startDemo(page)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
@@ -53,11 +61,10 @@ test('looks for a new version when the app comes back to the front', async ({ pa
   site.publish()
   const comeBack = (): Promise<void> =>
     page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
-  const before = site.versionChecks()
   await comeBack()
   await page.clock.fastForward('02:00:00')
   await comeBack()
   await expect(page.getByText('A new version of the app is ready.')).toBeVisible()
   // The first return came too soon after the start to ask the site again.
-  expect(site.versionChecks() - before).toBe(1)
+  await expect(page.locator('html')).toHaveAttribute('data-checks', '1')
 })
