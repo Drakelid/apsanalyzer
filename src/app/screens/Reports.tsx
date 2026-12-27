@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Episode } from '../../analysis/episodes'
 import type { Metrics } from '../../analysis/metrics'
 import { dayBlocks, type AnalysisReport, type BlockReport } from '../../analysis/reports'
+import { isPregnancy } from '../../analysis/targets'
 import { createClock, dayToIso, isInPartOfDay, weekdayOf } from '../../analysis/time'
 import { AgpChart } from '../charts/AgpChart'
 import { RangeBar, ThinRangeBar } from '../charts/RangeBar'
@@ -119,7 +120,10 @@ function RangeReport({ report, f }: ContentProps) {
     <>
       {report.parts.map((part) => (
         <Section key={part.startDay} title={report.parts.length === 1 ? TARGET_NAMES[part.targets.kind] : `${formatPeriod(part)}: ${TARGET_NAMES[part.targets.kind]}`}>
-          <p className="muted">Target range {targetRange(part.targets, f)}</p>
+          <p className="muted">
+            Target range {targetRange(part.targets, f)}
+            {!isPregnancy(part.targets) && <>. <a href={pathTo('settings')}>Change range</a></>}
+          </p>
           {part.metrics === null ? <p>No data.</p> : (
             <>
               {report.parts.length === 1 && <RangeChange metrics={part.metrics} previous={report.previous} />}

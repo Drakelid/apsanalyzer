@@ -9,7 +9,7 @@ import {
   toSamples,
   type Sample,
 } from '../metrics'
-import { createTargetLookup, isActiveOn, type TargetLookup } from '../targets'
+import { createTargetLookup, isActiveOn, lowTreatmentLimit, type TargetLookup } from '../targets'
 import { createClock, daysIn, isInPeriod, lastDays, type LocalClock } from '../time'
 import {
   DAY,
@@ -161,7 +161,7 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
     nearby: recordsNear(input, from - 2 * DAY, to),
     ignoredLows: allLows.filter((e) => isIgnored(input, e)).length,
     highs: findEpisodes(windowSamples, 'high', targetsOn),
-    meals: findMeals(input, samples, clock, (day) => targetsOn(day).lower).filter((m) =>
+    meals: findMeals(input, samples, clock, (day) => lowTreatmentLimit(targetsOn(day))).filter((m) =>
       isInPeriod(m.day, window),
     ),
     basal,

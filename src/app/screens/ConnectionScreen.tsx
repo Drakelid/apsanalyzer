@@ -118,11 +118,16 @@ interface SaveButtonsProps {
   readonly passed: boolean
   /** The connection holds data that came from another address. */
   readonly hasOldData: boolean
+  /** Saving deletes the saved token, which cannot be read back. */
+  readonly removesToken: boolean
   readonly isBusy: boolean
   readonly onSave: (oldData: OldData) => void
 }
 
-function SaveButtons({ passed, hasOldData, isBusy, onSave }: SaveButtonsProps) {
+function SaveButtons({ passed, hasOldData, removesToken, isBusy, onSave }: SaveButtonsProps) {
+  if (!passed && removesToken) {
+    return <p>Nothing has been changed. The saved token is only removed when the test passes without it.</p>
+  }
   if (!hasOldData) {
     return (
       <div className="row">
@@ -275,6 +280,7 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
           <SaveButtons
             passed={report.passed}
             hasOldData={hasOldData}
+            removesToken={hasToken && removesToken}
             isBusy={isBusy}
             onSave={(oldData) => void attempt(() => save(!report.passed, oldData))}
           />

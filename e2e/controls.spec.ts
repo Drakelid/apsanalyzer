@@ -89,7 +89,7 @@ test('a square in the heatmap leads to its day', async ({ page }) => {
   await startDemo(page)
   await page.goto('/#/reports/heatmap')
   await expectResults(page)
-  await expect(page.getByText(/Sensor coverage \d+%/)).toBeVisible()
+  await expect(page.getByText(/Sensor coverage >?\d+%/)).toBeVisible()
   await page.locator('figure.chart rect[class^="dot-"]').first().click()
   await page.getByRole('link', { name: 'Open the day' }).click()
   await expect(page.getByRole('img', { name: 'Glucose through the day' })).toBeVisible()

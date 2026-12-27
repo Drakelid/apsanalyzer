@@ -18,7 +18,7 @@ import { DEFAULT_CONFIG, type RuleConfig } from './rules/config'
 import { buildContext, profileChanges, type ProfileChange, type RuleContext } from './rules/context'
 import { loopUptime } from './rules/settingsRules'
 import { bootstrapDifference, excludesZero, mean, median } from './stats'
-import { splitByTargets, VERY_LOW, type TargetPart } from './targets'
+import { lowTreatmentLimit, splitByTargets, VERY_LOW, type TargetPart } from './targets'
 import { daysIn, isInPartOfDay, isInPeriod, previousPeriod } from './time'
 import {
   DAY,
@@ -260,7 +260,7 @@ export function analyze(input: AnalysisInput, config: RuleConfig = DEFAULT_CONFI
   const lastSamples = samples.filter((s) => s.day >= lastPart.startDay)
   const days = dayReports(ctx, period)
   const insulin = ctx.insulin.filter((d) => isInPeriod(d.day, period))
-  const mealList = findMeals(input, ctx.samples, clock, (day) => targetsOn(day).lower).filter((m) =>
+  const mealList = findMeals(input, ctx.samples, clock, (day) => lowTreatmentLimit(targetsOn(day))).filter((m) =>
     isInPeriod(m.day, period),
   )
   const before = singleMetrics(ctx, previousPeriod(period))

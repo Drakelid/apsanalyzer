@@ -27,7 +27,7 @@ const targetsSchema = z
     kind: z.enum(['general', 'pregnancyType1', 'pregnancyOther', 'highRisk', 'custom']),
     lower: z.number().min(TARGET_LIMITS.lower[0]).max(TARGET_LIMITS.lower[1]),
     upper: z.number().min(TARGET_LIMITS.upper[0]).max(TARGET_LIMITS.upper[1]),
-    veryHigh: z.number().min(140).max(400).nullable(),
+    veryHigh: z.number().min(TARGET_LIMITS.veryHigh[0]).max(TARGET_LIMITS.veryHigh[1]).nullable(),
     goals: z.object({ inRange: goal, below: goal, veryLow: goal, above: goal, veryHigh: goal }),
   })
   .refine((t) => t.lower < t.upper)

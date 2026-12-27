@@ -115,7 +115,7 @@ function computeBands(
   const { lower, upper, veryHigh } = targets
   const limits: readonly Omit<Band, 'percent'>[] = [
     { id: 'veryLow', from: null, to: VERY_LOW },
-    { id: 'low', from: VERY_LOW, to: lower },
+    ...(lower <= VERY_LOW ? [] : [{ id: 'low' as const, from: VERY_LOW, to: lower }]),
     { id: 'inRange', from: lower, to: upper },
     { id: 'high', from: upper, to: veryHigh },
     ...(veryHigh === null ? [] : [{ id: 'veryHigh' as const, from: veryHigh, to: null }]),
@@ -161,7 +161,7 @@ export function computeMetrics(
     below: share('veryLow') + share('low'),
     veryLow: share('veryLow'),
     above: share('high') + share('veryHigh'),
-    veryHigh: percentWhere(samples, total, (v) => v > 250),
+    veryHigh: percentWhere(samples, total, (v) => v > (targets.veryHigh ?? 250)),
     tight: percentWhere(samples, total, (v) => v >= 70 && v <= 140),
     mean,
     sd,

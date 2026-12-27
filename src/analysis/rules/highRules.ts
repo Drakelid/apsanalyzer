@@ -60,11 +60,15 @@ interface JudgedDay {
   readonly isHigh: boolean
 }
 
+/** A wide range of the user's own must not hide glucose that is high enough to need advice on ketones. */
+const highLimit = (ctx: RuleContext, day: DayNumber): number =>
+  Math.min(ctx.targetsOn(day).upper, ctx.config.veryHigh.mgdl)
+
 function judgeDays(ctx: RuleContext, block: TimeBlock): readonly JudgedDay[] {
   return seenDays(ctx, block).map((day) => {
     const { start, end } = blockTimes(ctx, day, block)
     const typical = median(samplesBetween(ctx.samples, start, end).map((s) => s.mgdl))
-    return { day, start, end, typical, isHigh: typical > ctx.targetsOn(day).upper }
+    return { day, start, end, typical, isHigh: typical > highLimit(ctx, day) }
   })
 }
 
@@ -132,7 +136,7 @@ function highInsight(ctx: RuleContext, judged: JudgedBlock): Insight {
       days: new Set(high.map((d) => d.day)).size,
       windowDays: judged.days.length,
       typical: Math.round(median(high.map((d) => d.typical))),
-      limit: ctx.targetsOn(ctx.window.endDay).upper,
+      limit: highLimit(ctx, ctx.window.endDay),
     },
     safetyNotes: highNotes(ctx, high),
     topics: ['basal', 'carbRatio', 'mealTiming', 'insulinDelivery'],

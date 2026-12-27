@@ -227,9 +227,9 @@ Glucose is stored in mg/dL and shown in the user's unit (mmol/L = mg/dL ÷ 18.01
 | **Pregnancy, type 1** | 63–140 mg/dL (3.5–7.8 mmol/L), > 70% | < 63 mg/dL (3.5), < 4% | < 54 mg/dL (3.0), < 1% | > 140 mg/dL (7.8), < 25% |
 | **Pregnancy, type 2 or gestational** | 63–140 mg/dL | Same limits | Same limits | Same limits, with no percentage goals because the consensus set none |
 | **Older or high-risk adult** | 70–180 mg/dL, > 50% | < 70 mg/dL, < 1% | No separate goal | > 250 mg/dL, < 10% |
-| **Custom** | Agreed with the care team | | | |
+| **Own targets** | The user enters where the range starts (54–120 mg/dL) and ends (100–300 mg/dL), and any goals | Below the start of the range | < 54 mg/dL, always | Above the end of the range, with an optional limit for very high (140–400 mg/dL) |
 
-Each target profile applies from a start date until the next one starts. Each day is judged by the profile active on that day. A pregnancy overrides it for as long as the pregnancy lasts. A period that crosses a change is split and never merged into one percentage.
+Targets apply to all data by default, and then replace earlier ones. The user can also let them apply from a start date until the next one starts. When a range starts below 70 mg/dL, the form says that patterns of lows above that limit are not looked for. Low treatment is always recognised by the general limit of 70 mg/dL, not by a range of the user's own. Each day is judged by the profile active on that day. A pregnancy overrides it for as long as the pregnancy lasts. A period that crosses a change is split and never merged into one percentage.
 
 In this document, *lower limit* and *upper limit* mean the in-range limits of the active profile. The 54 mg/dL limit is the same in all profiles.
 
@@ -266,7 +266,7 @@ These thresholds are starting points chosen for this spec, not clinical standard
 | L1 | Recurring lows at a time of day | Low episodes start in the same 3-hour block on at least 3 days. Lows on both sides of a block edge, midnight included, count from 4 days |
 | L2 | Lows after meals | A low from 30 minutes after the meal to 1 hour past the absorption window, after at least 20% of clean meals and at least 3 times. Each low counts only for the latest meal before it |
 | L3 | High after a low | Above the upper limit within 2 hours of at least 30% of lows, and at least 3 times. Does not count when a meal came between them |
-| H1 | Recurring highs at a time of day | Block median above the upper limit on at least 50% of 7 or more days with data. Neighbouring blocks are joined only if the joined block meets this as well |
+| H1 | Recurring highs at a time of day | Block median above the upper limit, or above 250 mg/dL if the user's own limit is higher, on at least 50% of 7 or more days with data. Neighbouring blocks are joined only if the joined block meets this as well |
 | H2 | Meal period with a large rise | Median rise above 80 mg/dL (50 in pregnancy) across at least 7 clean meals in that period |
 | H3 | Bolus timing | Median rise at least 20 mg/dL smaller when bolusing at least 10 minutes before eating, with at least 8 meals in each group. Suppressed when lows within 3 hours were more frequent after early boluses, and often for the reasons in section 6.7 |
 | H4 | Possible unannounced meals | Rise of at least 54 mg/dL in 60 minutes, at least 5 times, with no carbs within 60 minutes and no earlier meal still inside its absorption window. Rises out of a low do not count, because people often treat lows without logging the carbs |

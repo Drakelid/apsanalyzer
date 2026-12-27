@@ -2,6 +2,7 @@ import type {
   DayNumber,
   HealthContext,
   Period,
+  TargetGoals,
   TargetKind,
   TargetProfile,
   TargetSegment,
@@ -11,7 +12,7 @@ import type {
 export const VERY_LOW = 54
 
 /** Limits for targets that the user enters, lowest and highest. */
-export const TARGET_LIMITS = { lower: [54, 120], upper: [100, 300] } as const
+export const TARGET_LIMITS = { lower: [54, 120], upper: [100, 300], veryHigh: [140, 400] } as const
 
 const NO_GOALS = { inRange: null, below: null, veryLow: null, above: null, veryHigh: null } as const
 
@@ -47,6 +48,42 @@ export const TARGETS: Readonly<Record<Exclude<TargetKind, 'custom'>, TargetProfi
   },
 }
 
+export interface CustomEntry {
+  readonly lower: number
+  readonly upper: number
+  /** Null for no separate limit. */
+  readonly veryHigh: number | null
+  readonly goals: TargetGoals
+}
+
+/** The part of the entry that makes no sense. */
+export type TargetProblem = 'lower' | 'upper' | 'veryHigh' | 'goals'
+
+/** One mg/dL of tolerance, because 6.7 and 16.7 mmol/L convert to slightly more than 120 and 300. */
+const isWithin = (value: number, [least, most]: readonly [number, number]): boolean =>
+  value >= least - 1 && value <= most + 1
+
+const clamp = (value: number, [least, most]: readonly [number, number]): number =>
+  Math.min(most, Math.max(least, value))
+
+const isGoal = (goal: number | null): boolean => goal === null || (goal >= 0 && goal <= 100)
+
+/** Limits in mg/dL and goals in percent, as the user entered them. */
+export function createCustomTargets(entry: CustomEntry): TargetProfile | TargetProblem {
+  const { lower, upper, veryHigh, goals } = entry
+  if (!isWithin(lower, TARGET_LIMITS.lower)) return 'lower'
+  if (!isWithin(upper, TARGET_LIMITS.upper) || upper <= lower) return 'upper'
+  if (veryHigh !== null && (!isWithin(veryHigh, TARGET_LIMITS.veryHigh) || veryHigh <= upper)) return 'veryHigh'
+  if (!Object.values(goals).every(isGoal)) return 'goals'
+  return {
+    kind: 'custom',
+    lower: clamp(lower, TARGET_LIMITS.lower),
+    upper: clamp(upper, TARGET_LIMITS.upper),
+    veryHigh: veryHigh === null ? null : clamp(veryHigh, TARGET_LIMITS.veryHigh),
+    goals: veryHigh === null ? { ...goals, veryHigh: null } : goals,
+  }
+}
+
 export function isActiveOn(
   item: { readonly startDay: DayNumber; readonly endDay: DayNumber | null },
   day: DayNumber,
@@ -56,6 +93,11 @@ export function isActiveOn(
 
 export function isPregnancy(targets: TargetProfile): boolean {
   return targets.kind === 'pregnancyType1' || targets.kind === 'pregnancyOther'
+}
+
+/** Carbs eaten below this are taken for low treatment. A range of the user's own says nothing about that. */
+export function lowTreatmentLimit(targets: TargetProfile): number {
+  return targets.kind === 'custom' ? TARGETS.general.lower : targets.lower
 }
 
 export type TargetLookup = (day: DayNumber) => TargetProfile

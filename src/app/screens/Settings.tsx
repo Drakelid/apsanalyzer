@@ -15,6 +15,7 @@ export function Settings() {
   const preferences = usePreferences()
   return (
     <Screen title="Settings">
+      <TargetSettings />
       <Section title="Display">
         <div className="stack">
           <h3>Glucose unit</h3>
@@ -37,7 +38,6 @@ export function Settings() {
           </div>
         </div>
       </Section>
-      <TargetSettings />
       <Section title="Times of day">
         <StartTimes
           title="Meals start at"

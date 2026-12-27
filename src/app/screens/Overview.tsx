@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { DEFAULT_CONFIG } from '../../analysis/rules/config'
 import type { AnalysisReport } from '../../analysis/reports'
+import { isPregnancy } from '../../analysis/targets'
 import { weekdayOf } from '../../analysis/time'
 import type { DayNumber } from '../../analysis/types'
 import { DAY } from '../../analysis/types'
@@ -78,6 +79,7 @@ function Figures({ reply, f }: { readonly reply: ReportReply; readonly f: Format
             <span>
               in range<br />
               <span className="muted small">{targetRange(targets, f)}</span>
+              {!isPregnancy(targets) && <><br /><a className="small" href={pathTo('settings')}>Change range</a></>}
             </span>
           </p>
           <RangeChange metrics={metrics} previous={report.previous} />
