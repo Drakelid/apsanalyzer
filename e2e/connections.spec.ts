@@ -46,6 +46,26 @@ test('connects to Nightscout, imports the history and never writes', async ({ pa
   expect([...seen.methods].filter((m) => m !== 'GET' && m !== 'OPTIONS')).toEqual([])
 })
 
+for (const [name, token] of [['a shared link', ''], ['a token', TOKEN]] as const) test(`reads T1Pal with ${name}, through the app’s own server`, async ({ page, context }) => {
+  const server = nightscoutData(Date.now(), true)
+  await serveNightscout(context, server, true, 'http://localhost:4173/relay/someone-guest.t1pal.com')
+  const seen = watch(page)
+  await openForm(page)
+  await page.getByLabel('Address of your Nightscout site').fill('https://someone-guest.t1pal.com/')
+  await page.getByLabel('Access token').fill(token)
+  await expect(page.getByText(/passes through the server\s+that hosts this app/)).toBeVisible()
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await expect(page.getByText('The connection works, with notes')).toBeVisible()
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+  await expect(page.getByRole('link', { name: /Nightscout.*records/ })).toBeVisible()
+  await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'Key figures' })).toBeVisible()
+  expect(seen.errors).toEqual([])
+  expect([...seen.hosts]).toEqual(['localhost:4173'])
+  expect([...seen.methods]).toEqual(['GET'])
+})
+
 test('does not store the token in readable form', async ({ page, context }) => {
   await serveNightscout(context, nightscoutData(Date.now()), true)
   await openForm(page)

@@ -122,6 +122,10 @@ export const lastModifiedSchema = z.object({
 
 export const listSchema = z.object({ result: z.array(z.unknown()) })
 
+/** Answers of the older API, v1. */
+export const openStatusSchema = z.object({ serverTimeEpoch: z.number() })
+export const openListSchema = z.array(z.unknown())
+
 export type Entry = z.infer<typeof entrySchema>
 export type Treatment = z.infer<typeof treatmentSchema>
 export type DeviceStatus = z.infer<typeof deviceStatusSchema>

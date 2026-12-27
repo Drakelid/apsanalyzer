@@ -1,4 +1,5 @@
-# Builds the app and serves it as static files. No health data passes through this server.
+# Builds the app and serves it as static files. Health data only passes through this server when
+# someone connects to a T1Pal site, and is not stored. See deploy/Caddyfile.
 FROM node:22-alpine AS build
 WORKDIR /app
 RUN corepack enable

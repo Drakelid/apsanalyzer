@@ -72,6 +72,8 @@ AAPS keeps its database in private storage. Its documentation says the database 
 
 - The user enters a site URL and an access token with the `readable` role. The app warns if the token has more rights than it needs, and never asks for `API_SECRET`.
 - `GET /api/v2/authorization/request/{token}` returns a short-lived JWT, sent as `Authorization: Bearer`. Renew it before its `exp` time.
+- **Sites that open without a token**, such as a shared T1Pal guest link: the token is left empty. API v3 always asks for a token, so these are read with API v1. It cannot search by change time, so only the last two days are read again at each sync, and later corrections to older records are not seen.
+- **T1Pal relay.** T1Pal does not allow requests from other sites. The app's own web server passes them on under `/relay/`: only to `t1pal.com`, only `GET`, only the paths the app reads, and not for pages of other sites. Access tokens are passed on, and API secrets are refused or removed. It needs no sign-in, because it holds no credentials or addresses and gives nobody more than their own link or token does. It does not limit the number of requests. It stores and logs nothing, and the app says that the data passes through the server.
 - HTTPS is required, both for the app and for Nightscout.
 - **Browser access (CORS).** The browser blocks requests from the app to Nightscout unless Nightscout allows them. Nightscout has a `cors` feature for this, with `CORS_ALLOW_ORIGIN` listing the allowed sites. Its documents disagree on whether this is on by default, so the connection test must check it.
 - Recommend setting `CORS_ALLOW_ORIGIN` to the app's own address rather than `*`.
@@ -472,7 +474,7 @@ All reports share one period selector, use the active target profile, show data 
 
 ### 8.1 Stack
 
-A static progressive web app (PWA) in TypeScript, built with React and Vite. It uses IndexedDB for storage, a service worker for offline use, and a web worker for analysis. Version 1 has no backend: the web host only delivers the app's files and never receives health data. Pick library versions at project setup.
+A static progressive web app (PWA) in TypeScript, built with React and Vite. It uses IndexedDB for storage, a service worker for offline use, and a web worker for analysis. Version 1 has no backend: the web host only delivers the app's files, and passes on requests to T1Pal (section 4.2). Pick library versions at project setup.
 
 ### 8.2 Structure
 
@@ -572,9 +574,10 @@ Measured on a mid-range phone:
 
 ### Privacy
 
-- Health data goes only from the user's own sources to the browser on the phone, or through a connector server that the user runs. No analytics, advertising, crash reporting, or scripts, fonts and other files from third parties.
+- Health data goes only from the user's own sources to the browser on the phone, or through a server that the user runs: the relay for T1Pal, or a connector server. No analytics, advertising, crash reporting, or scripts, fonts and other files from third parties.
 - Use only a `readable` token, since anything stored in a browser can be read by someone with access to the unlocked phone or by malicious code in the page. Encrypt it with a non-exportable Web Crypto key, and offer the choice not to save it. This reduces the risk but does not remove it.
 - Set a strict Content Security Policy: scripts only from the app itself, no inline scripts. Treat all Nightscout text, such as notes, as untrusted and never insert it as HTML.
+- A shared link without a token gives access by itself, so treat its address like a token. Unlike a token, it is not encrypted in the browser.
 - The token appears in the URL of the authorization request, so never log URLs or headers. The service worker must not cache Nightscout responses.
 - Pregnancy data is especially sensitive. It is never written to Nightscout, logs or file names, and it can be deleted separately from other data.
 - "Delete all data" removes the database, credentials, keys and cached files.

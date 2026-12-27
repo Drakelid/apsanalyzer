@@ -1,5 +1,8 @@
 import type { z } from 'zod'
+import { createReader, SourceError, type Fetch } from './http'
 import type { Collection } from './mapping'
+import { createOpenClient } from './openClient'
+import { readAddress } from './relay'
 import {
   authorizationSchema,
   lastModifiedSchema,
@@ -8,33 +11,11 @@ import {
   versionSchema,
 } from './schemas'
 
-export type FailureKind =
-  | 'unreachable'
-  | 'unauthorized'
-  | 'forbidden'
-  | 'notFound'
-  | 'limit'
-  | 'server'
-  | 'badResponse'
+export { SourceError, type FailureKind, type Fetch } from './http'
 
-/** Carries a code for the user interface. It never contains the address, which includes the token. */
-export class SourceError extends Error {
-  constructor(
-    readonly kind: FailureKind,
-    readonly status: number | null = null,
-  ) {
-    super(`Request failed: ${kind}`)
-    this.name = 'SourceError'
-  }
-}
-
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>
-
-const TIMEOUT_MS = 30_000
 const RENEW_BEFORE_MS = 60_000
 const DEFAULT_PAGE = 1000
 const MIN_PAGE = 10
-const RETRY_DELAYS_MS = [500, 2000]
 
 const FIELDS: Readonly<Partial<Record<Collection, string>>> = {
   entries: 'identifier,_id,date,created_at,utcOffset,srvModified,isValid,type,sgv,units,device',
@@ -44,6 +25,7 @@ const FIELDS: Readonly<Partial<Record<Collection, string>>> = {
 
 export interface NightscoutClientOptions {
   readonly url: string
+  /** Empty for a site that is open without one. */
   readonly token: string
   readonly fetch?: Fetch
   readonly now?: () => number
@@ -90,71 +72,24 @@ export function normalizeUrl(text: string): string | null {
   }
 }
 
-function failureFor(status: number): FailureKind {
-  if (status === 401) return 'unauthorized'
-  if (status === 403) return 'forbidden'
-  if (status === 404) return 'notFound'
-  if (status === 400) return 'limit'
-  return 'server'
-}
-
-function isTemporary(error: unknown): boolean {
-  return error instanceof SourceError && (error.kind === 'server' || error.kind === 'unreachable')
-}
-
-/**
- * Reads from the Nightscout API v3. Every request is a GET, so the app has no way to change data.
- */
+/** Without a token, only sites that are open to everyone with the address can be read. */
 export function createNightscoutClient(options: NightscoutClientOptions): NightscoutClient {
-  const doFetch: Fetch = options.fetch ?? ((url, init) => fetch(url, init))
+  const appAddress = typeof location === 'undefined' ? null : location.href
+  const reachable = { ...options, url: readAddress(options.url, appAddress) }
+  return options.token === '' ? createOpenClient(reachable) : createTokenClient(reachable)
+}
+
+/** Reads from the Nightscout API v3. */
+function createTokenClient(options: NightscoutClientOptions): NightscoutClient {
+  const get = createReader(options)
   const now = options.now ?? Date.now
-  const wait = options.wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   let session: { readonly jwt: string; readonly expires: number } | null = null
   let pageSize = DEFAULT_PAGE
-
-  async function getOnce<T>(path: string, schema: z.ZodType<T>, jwt: string | null): Promise<T> {
-    let response: Response
-    try {
-      response = await doFetch(`${options.url}${path}`, {
-        method: 'GET',
-        headers: jwt === null ? {} : { Authorization: `Bearer ${jwt}` },
-        credentials: 'omit',
-        cache: 'no-store',
-        referrerPolicy: 'no-referrer',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      })
-    } catch {
-      // The original error can contain the address, and with it the token.
-      throw new SourceError('unreachable')
-    }
-    if (!response.ok) throw new SourceError(failureFor(response.status), response.status)
-    let body: unknown
-    try {
-      body = await response.json()
-    } catch {
-      throw new SourceError('badResponse', response.status)
-    }
-    const parsed = schema.safeParse(body)
-    if (!parsed.success) throw new SourceError('badResponse', response.status)
-    return parsed.data
-  }
-
-  async function get<T>(path: string, schema: z.ZodType<T>, jwt: string | null): Promise<T> {
-    for (const delay of RETRY_DELAYS_MS) {
-      try {
-        return await getOnce(path, schema, jwt)
-      } catch (error: unknown) {
-        if (!isTemporary(error)) throw error
-        await wait(delay)
-      }
-    }
-    return getOnce(path, schema, jwt)
-  }
 
   async function authorize(): Promise<string> {
     if (session !== null && session.expires - RENEW_BEFORE_MS > now()) return session.jwt
     const path = `/api/v2/authorization/request/${encodeURIComponent(options.token)}`
-    const result = await get(path, authorizationSchema, null)
+    const result = await get(path, authorizationSchema)
     session = { jwt: result.token, expires: result.exp * 1000 }
     return result.token
   }
@@ -209,7 +144,7 @@ export function createNightscoutClient(options: NightscoutClientOptions): Nights
   }
 
   return {
-    version: async () => (await get('/api/v3/version', versionSchema, null)).result.version,
+    version: async () => (await get('/api/v3/version', versionSchema)).result.version,
     status: async () => {
       const { result } = await getSecured('/api/v3/status', statusSchema)
       return {

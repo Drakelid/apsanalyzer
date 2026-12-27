@@ -32,7 +32,7 @@ const WINDOW_MS: Readonly<Record<Synced, number>> = {
 /** Loop status documents are large, so fewer days are fetched. */
 const MAX_STATUS_DAYS = 30
 /**
- * Documents from the older API carry no change time, so recent ones are always read again. Loop
+ * Documents from the older API carry no change time, and an open site cannot search by it, so recent ones are always read again. Loop
  * status is never edited and its documents are large, so a shorter time is enough.
  */
 const OVERLAP_MS: Readonly<Record<Synced, number>> = {
@@ -282,7 +282,7 @@ async function runTest(
   let permissions: Readonly<Record<string, string>>
   try {
     permissions = (await client.status()).permissions
-    add('token', 'ok')
+    if (settings.token.trim() !== '') add('token', 'ok')
   } catch (error: unknown) {
     add('token', 'failed', error instanceof SourceError ? error.kind : null)
     return report()

@@ -42,8 +42,12 @@ export async function addConnection(
   now: number,
 ): Promise<Connection> {
   const url = normalizeUrl(draft.url) ?? draft.url.trim()
-  const connection = newConnection(crypto.randomUUID(), { ...draft, url }, now)
-  await saveToken(db, connection.id, draft.token.trim(), draft.savesToken)
+  const token = draft.token.trim()
+  const connection = {
+    ...newConnection(crypto.randomUUID(), { ...draft, url }, now),
+    usesToken: token !== '',
+  }
+  if (token !== '') await saveToken(db, connection.id, token, draft.savesToken)
   await db.connections.add(connection)
   return connection
 }
@@ -81,7 +85,9 @@ export async function editConnection(
 ): Promise<void> {
   const url = normalizeUrl(draft.url) ?? draft.url.trim()
   // In this order, a failure halfway leaves no token behind that belongs to the other site.
-  if (!isSameSite(draft.url, connection.url)) await deleteToken(db, connection.id)
+  const keepsSite = isSameSite(draft.url, connection.url)
+  if (!keepsSite) await deleteToken(db, connection.id)
+  const usesToken = draft.token.trim() !== '' || (keepsSite && connection.usesToken !== false)
   await db.transaction('rw', [db.connections, db.syncStates, ...dataTables(db)], async () => {
     if (url !== connection.url) {
       // Another address is another history, so the import starts again.
@@ -98,6 +104,7 @@ export async function editConnection(
       isDraft: draft.isDraft,
       isPaused: false,
       savesToken: draft.savesToken,
+      usesToken,
       lastFailure: null,
     })
   })

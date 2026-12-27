@@ -52,9 +52,11 @@ async function run(
   connection: Connection,
   options: SyncOptions,
 ): Promise<SyncOutcome> {
-  const needsToken = connector.fields.some((f) => f.type === 'secret')
+  const needsToken = connection.usesToken !== false && connector.fields.some((f) => f.type === 'secret')
   const token = needsToken ? await readToken(db, connection.id) : ''
   if (token === null) return { kind: 'needsToken' }
+  // The connection can have moved while this sync waited, and the token then belongs to the new site.
+  if ((await db.connections.get(connection.id))?.url !== connection.url) return { kind: 'done' }
   try {
     const saved = await db.syncStates.get(connection.id)
     const steps = connector.fetchChanges({

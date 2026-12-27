@@ -9,6 +9,8 @@ export interface MockOptions {
   readonly permissions?: Readonly<Record<string, string>>
   readonly version?: string
   readonly now?: number
+  /** Can be read without a token, through the older API. */
+  readonly isOpen?: boolean
 }
 
 export interface MockServer {
@@ -40,7 +42,16 @@ function matches(doc: Doc, params: URLSearchParams): boolean {
   })
 }
 
-/** A small imitation of the parts of Nightscout API v3 that the app uses. */
+/** Turns the filters of the older API, `find[date][$gte]`, into those of the newer one. */
+function olderFilters(params: URLSearchParams): URLSearchParams {
+  const filters = [...params].flatMap(([name, value]) => {
+    const [, field, operator = '$eq'] = /^find\[(\w+)\](?:\[(\$\w+)\])?$/.exec(name) ?? []
+    return field === undefined ? [] : [[`${field}${operator}`, value]]
+  })
+  return new URLSearchParams(filters)
+}
+
+/** A small imitation of the parts of Nightscout that the app uses. */
 export function createMockNightscout(
   data: Partial<Collections> = {},
   options: MockOptions = {},
@@ -64,6 +75,18 @@ export function createMockNightscout(
     return json({ status: 200, result: found.slice(skip, skip + limit) })
   }
 
+  /** The older API answers with the newest documents, up to `count`, and no sign that there are more. */
+  const olderApi = (path: string, params: URLSearchParams, now: number): Response => {
+    if (options.isOpen !== true) return json({ status: 401 }, 401)
+    const name = path.replace(/^\/api\/v1\/|\.json$/g, '')
+    if (name === 'status') return json({ status: 'ok', serverTimeEpoch: now })
+    const filters = olderFilters(params)
+    const found = server.data[name as keyof Collections]
+      .filter((d) => matches(d, filters))
+      .sort((a, b) => Number(b.date) - Number(a.date))
+    return json(found.slice(0, Number(params.get('count') ?? 10)))
+  }
+
   const server: MockServer = {
     requests: [],
     failures: [],
@@ -81,6 +104,9 @@ export function createMockNightscout(
       const now = options.now ?? 0
       if (url.pathname === '/api/v3/version') {
         return Promise.resolve(json({ result: { version: options.version ?? '15.0.3', srvDate: now } }))
+      }
+      if (url.pathname.startsWith('/api/v1/')) {
+        return Promise.resolve(olderApi(url.pathname, url.searchParams, now))
       }
       if (url.pathname.startsWith('/api/v2/authorization/request/')) {
         if (!url.pathname.endsWith(`/${token}`)) return Promise.resolve(json({}, 401))

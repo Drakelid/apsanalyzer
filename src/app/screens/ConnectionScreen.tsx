@@ -4,6 +4,7 @@ import { getConnector } from '../../data/connectors/registry'
 import type { TestReport } from '../../data/connectors/types'
 import type { Connection } from '../../data/db'
 import { normalizeUrl } from '../../data/nightscout/client'
+import { isRelayed } from '../../data/nightscout/relay'
 import { readToken } from '../../data/secrets'
 import { summarizeConnection } from '../../data/store'
 import { removeConnection } from '../../data/sync'
@@ -176,6 +177,9 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
     setError(null)
   }
 
+  /** The saved token is only ever sent to the site it was entered for. */
+  const keepsToken = connection !== null && connection.usesToken !== false && isSameSite(url, connection.url)
+
   const draft = (isDraft: boolean): ConnectionDraft => ({
     connectorId: 'nightscout',
     name: connection?.name ?? (name.trim() || 'Nightscout'),
@@ -213,14 +217,9 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
       setError('Enter the full address of your site. It must start with https://.')
       return
     }
-    // The saved token is only ever sent to the site it was entered for.
-    const keepsSite = connection !== null && isSameSite(url, connection.url)
-    const stored = keepsSite ? await readToken(db, connection.id) : null
-    const used = token.trim() === '' ? stored : token.trim()
-    if (used === null || used === '') {
-      setError(connection === null || keepsSite
-        ? 'Enter an access token.'
-        : 'This is another site, so enter an access token for it.')
+    const used = token.trim() === '' && keepsToken ? await readToken(db, connection.id) : token.trim()
+    if (used === null) {
+      setError('Enter an access token.')
       return
     }
     const result = await getConnector('nightscout').test({ url: normalizeUrl(url) ?? '', token: used }, Date.now())
@@ -231,14 +230,22 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
 
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(runTest) }}>
-      <Field label="Address of your Nightscout site" hint="For example https://my-site.example.com">
+      <Field label="Address of your Nightscout site" hint="For example https://my-site.example.com, or a link someone has shared with you">
         {(ids) => <input {...ids} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" disabled={isBusy} value={url} onChange={(e) => change(setUrl)(e.target.value)} />}
       </Field>
+      {isRelayed(normalizeUrl(url) ?? '') && (
+        <Notice kind="info">
+          <p>
+            T1Pal does not let this app read its sites directly, so the data passes through the server
+            that hosts this app, and so does your token if you enter one. Nothing is stored there.
+          </p>
+        </Notice>
+      )}
       <Field
         label="Access token"
-        hint={connection === null
-          ? 'In Nightscout, open Admin Tools and add a subject with the role “readable”. Copy its access token. Never enter your API_SECRET here, because it gives full control.'
-          : 'Leave empty to keep the one you have. Another site needs its own token.'}
+        hint={connection === null || connection.usesToken === false
+          ? 'Leave empty for a shared link that opens without one, such as a T1Pal guest link. Otherwise, open Admin Tools in Nightscout and add a subject with the role “readable”. Copy its access token. Never enter your API_SECRET here, because it gives full control.'
+          : 'Leave empty to keep the one you have. Another site needs its own token, unless it opens without one.'}
       >
         {(ids) => <input {...ids} type="password" autoComplete="off" disabled={isBusy} value={token} onChange={(e) => change(setToken)(e.target.value)} />}
       </Field>

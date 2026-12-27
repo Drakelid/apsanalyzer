@@ -23,6 +23,8 @@ export interface Connection {
   /** Saved without a successful test. Drafts are never synced. */
   readonly isDraft: boolean
   readonly savesToken: boolean
+  /** False for a site that is open without a token. Missing in older entries, which all have one. */
+  readonly usesToken?: boolean | undefined
   readonly createdAt: number
   readonly lastSuccess: number | null
   readonly lastFailure: FailureKind | 'storage' | null

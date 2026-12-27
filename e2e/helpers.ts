@@ -61,7 +61,7 @@ export async function expectNoOverflow(page: Page): Promise<void> {
 }
 
 /** Twenty days of made-up data in the form Nightscout sends it. */
-export function nightscoutData(now: number): MockServer {
+export function nightscoutData(now: number, isOpen = false): MockServer {
   const start = now - 20 * DAY
   const entries = Array.from({ length: (20 * DAY) / (5 * MINUTE) }, (_, i) => {
     const date = start + i * 5 * MINUTE
@@ -76,7 +76,7 @@ export function nightscoutData(now: number): MockServer {
       { ...common, identifier: `c${i}`, eventType: 'Carb Correction', carbs: 40 },
     ]
   }).flat()
-  return createMockNightscout({ entries, treatments }, { now, token: TOKEN, version: '15.0.9' })
+  return createMockNightscout({ entries, treatments }, { now, token: TOKEN, version: '15.0.9', isOpen })
 }
 
 /**
@@ -99,7 +99,8 @@ export async function serveNightscout(
       await route.fulfill({ status: 204, headers })
       return
     }
-    const response = await server.fetch(request.url(), {
+    // The site can be a folder of another address, which the server itself knows nothing about.
+    const response = await server.fetch(`https://mock.example${request.url().slice(site.length)}`, {
       method: request.method(),
       headers: request.headers(),
     })

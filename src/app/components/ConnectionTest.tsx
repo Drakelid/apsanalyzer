@@ -50,6 +50,10 @@ export function CorsHelp({ isOpen }: { readonly isOpen: boolean }) {
         <p className="small muted">
           If your site is hosted by a service that does not offer these settings, ask the service, or import a file instead.
         </p>
+        <p className="small muted">
+          A T1Pal site needs no settings, but only works when this app is hosted with its own Docker
+          image, which passes the requests on.
+        </p>
       </div>
     </details>
   )

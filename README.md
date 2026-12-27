@@ -7,7 +7,7 @@ A read-only web app that analyses glucose, insulin, carb and loop data from Andr
 ## What it does
 
 - Lets you connect your own data sources in the app: one or more Nightscout sites, and CSV or JSON files.
-- Analyses the data in the browser. Nothing is sent to a server run by this project.
+- Analyses the data in the browser. Nothing is sent to a server run by this project. T1Pal sites are read through the server you host the app on, which stores nothing.
 - Shows standard reports: time in range, ambulatory glucose profile (AGP), daily profiles, trends, lows and highs, insulin and meals.
 - Points out patterns, with the days and events behind each one.
 - Compares two periods, such as before and after a profile change.
@@ -26,7 +26,7 @@ This is not a medical device and must not be used for treatment decisions. It do
 ## Use it
 
 1. Put the app on a web host with HTTPS, for example with Coolify, and allow the app in Nightscout. See [docs/hosting.md](docs/hosting.md).
-2. Open the address on the phone, choose **Connect Nightscout**, and enter the site address and a token with the `readable` role. Never enter your `API_SECRET`.
+2. Open the address on the phone, choose **Connect Nightscout**, and enter the site address and a token with the `readable` role, or a shared link that opens without a token, such as a T1Pal guest link. Never enter your `API_SECRET`.
 3. Add the app to the home screen. The browser is then less likely to delete its data.
 4. Save a backup file from **Settings**. Targets, health context and tags exist only in your browser.
 

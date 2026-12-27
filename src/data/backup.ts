@@ -58,6 +58,7 @@ const connectionSchema = z.object({
   isPaused: z.boolean(),
   isDraft: z.boolean(),
   savesToken: z.boolean(),
+  usesToken: z.boolean().optional(),
   createdAt: z.number(),
   token: z.string().max(500).nullable(),
 })
@@ -233,6 +234,7 @@ function toConnection(saved: BackupContent['connections'][number]): Connection {
     isPaused: saved.isPaused,
     isDraft: saved.isDraft || (isWebSource && normalizeUrl(saved.url) === null),
     savesToken: saved.savesToken,
+    usesToken: saved.usesToken,
     createdAt: saved.createdAt,
     lastSuccess: null,
     lastFailure: null,
@@ -281,7 +283,7 @@ export async function restoreBackup(
     // A token that was not to be remembered is only used until the app is closed.
     if (token !== null && token !== '') await saveToken(db, connectionId, token, savesToken)
   }
-  const web = content.connections.filter((c) => c.connectorId === 'nightscout')
+  const web = content.connections.filter((c) => c.connectorId === 'nightscout' && c.usesToken !== false)
   const tokens = await Promise.all(web.map((c) => readToken(db, c.id)))
   return { kind: 'restored', missingTokens: tokens.filter((t) => t === null).length }
 }

@@ -3,16 +3,17 @@
 # server, Caddy gets and renews the HTTPS certificate on its own.
 {
 	admin off
+	# These would write addresses to the log, and a shared address gives access to health data.
+	log {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
 }
 
 {$SITE_ADDRESS:localhost} {
 	root {$SITE_ROOT:/srv}
 	encode zstd gzip
-	file_server
 
 	header {
-		# The other parts of the policy are in the page itself. This part only works as a header.
-		Content-Security-Policy "frame-ancestors 'none'"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Permissions-Policy "camera=(), geolocation=(), microphone=()"
@@ -20,13 +21,63 @@
 		-Server
 	}
 
-	# Files in assets/ get a new name whenever they change. Everything else must be checked
-	# each time, or the phone would not find updates.
-	@versioned path /assets/*
-	@checked not path /assets/*
-	header @versioned Cache-Control "public, max-age=31536000, immutable"
-	header @checked Cache-Control no-cache
-	header /manifest.webmanifest Content-Type application/manifest+json
+	# Browsers may not read T1Pal sites directly, so this server passes those requests on. It
+	# must never become an open proxy: only T1Pal, only reading, only the parts of Nightscout the app
+	# uses, and never for pages of other sites. Nothing is stored. API secrets are refused or removed,
+	# so that nobody can use it to guess them. Access tokens are passed on, and are too long to guess.
+	# The same domain is in src/data/nightscout/relay.ts.
+	@relay {
+		method GET
+		path_regexp relay ^/relay/([a-z0-9-]+\.t1pal\.com)(/api/(?:v1/(?:status|entries|treatments|devicestatus|profile)\.json|v2/authorization/request/[\w.-]{1,100}|v3/(?:version|status|lastModified|(?:entries|treatments|devicestatus|profile)(?:/history/\d+)?)))$
+		expression `{http.request.header.Sec-Fetch-Site} in ["", "same-origin"]`
+		not query secret=*
+		not query token=*
+	}
+	handle @relay {
+		rewrite * {re.relay.2}
+		reverse_proxy {re.relay.1}:443 {
+			header_up Host {re.relay.1}
+			header_up -Api-Secret
+			header_up -Cookie
+			header_up -Origin
+			header_up -Referer
+			header_up -Forwarded
+			header_up -X-Forwarded-*
+			header_up -X-Real-Ip
+			# The answer comes from the address of the app, so it must never be able to act as a page.
+			header_down Content-Type application/json
+			header_down Content-Security-Policy "default-src 'none'; sandbox; frame-ancestors 'none'"
+			header_down Cache-Control no-store
+			header_down -Clear-Site-Data
+			header_down -Location
+			header_down -Refresh
+			header_down -Service-Worker-Allowed
+			header_down -Set-Cookie
+			transport http {
+				tls_server_name {re.relay.1}
+				dial_timeout 10s
+				response_header_timeout 30s
+			}
+		}
+	}
+	handle /relay/* {
+		respond 404
+	}
+
+	handle {
+		file_server
+
+		# The other parts of the policy are in the page itself. This part only works as a header.
+		header Content-Security-Policy "frame-ancestors 'none'"
+
+		# Files in assets/ get a new name whenever they change. Everything else must be checked
+		# each time, or the phone would not find updates.
+		@versioned path /assets/*
+		@checked not path /assets/*
+		header @versioned Cache-Control "public, max-age=31536000, immutable"
+		header @checked Cache-Control no-cache
+		header /manifest.webmanifest Content-Type application/manifest+json
+	}
 }
 
 # For the health check in the Dockerfile. Works the same whatever SITE_ADDRESS is, and cannot be

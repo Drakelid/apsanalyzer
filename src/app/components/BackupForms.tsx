@@ -36,7 +36,8 @@ export function BackupForm() {
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
       <p>
         The file holds your connections, targets, health context, tags and settings. Glucose and
-        treatments are not included, because they can be imported again.
+        treatments are not included, because they can be imported again. A shared address that works
+        without a token is always included, so keep the file and its password safe.
       </p>
       <Field label="Password for the backup" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
         {(ids) => <input {...ids} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}

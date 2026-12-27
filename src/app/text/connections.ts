@@ -12,7 +12,7 @@ export const SOURCES: Readonly<Record<ConnectorId, SourceText>> = {
   nightscout: {
     name: 'Nightscout',
     gives: 'gives',
-    needs: 'You need the address of your site and an access token that can only read. New data is fetched while the app is open.',
+    needs: 'You need the address of your site and an access token that can only read, or a shared link that opens without one. New data is fetched while the app is open.',
   },
   file: {
     name: 'File',
@@ -47,7 +47,7 @@ export const CHECK_ADVICE: Readonly<Record<CheckId, string>> = {
   reachable:
     'The browser does not say why. The address may be wrong, the site may be down, you may be offline, or the site may not allow this app to read it. See the steps below.',
   version: 'This app is made for Nightscout 15.0.9 or newer. Older versions may lack data or have known security problems.',
-  token: 'If the token was not accepted, copy it again from Admin Tools in Nightscout, including the part before the dash.',
+  token: 'If the token was not accepted, copy it again from Admin Tools in Nightscout, including the part before the dash. If you left it empty, this site needs one.',
   permissions: 'Give the token the “readable” role in Admin Tools.',
   excessPermissions: 'This token can also change data. Create one with only the “readable” role, and use that instead.',
   glucose: 'No recent glucose was found. Check that your sensor app or AAPS uploads to Nightscout.',
@@ -58,7 +58,7 @@ export const CHECK_ADVICE: Readonly<Record<CheckId, string>> = {
 
 const FAILURES: Readonly<Record<NonNullable<Connection['lastFailure']>, string>> = {
   unreachable: 'The site could not be reached, or it does not allow this app to read it',
-  unauthorized: 'The access token was not accepted',
+  unauthorized: 'The access token was not accepted, or is missing',
   forbidden: 'The access token does not have permission to read',
   notFound: 'No Nightscout API was found at the address',
   limit: 'The site refused the request',

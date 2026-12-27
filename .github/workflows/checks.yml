@@ -62,6 +62,14 @@ jobs:
           docker compose exec -T app wget -q -O - --header 'Host: aps.example.com' \
             --header 'X-Forwarded-Proto: https' http://127.0.0.1/ > proxied.html
           grep --quiet 'APS Analyzer' proxied.html
+      - name: Check that the relay for T1Pal is not an open proxy
+        run: |
+          for path in example.com/api/v1/status.json t1pal.com.example.com/api/v1/status.json \
+            someone.t1pal.com/api/v1/verifyauth someone.t1pal.com/; do
+            docker compose exec -T app wget -q -S -O /dev/null "http://127.0.0.1/relay/$path" 2>&1 | grep --quiet ' 404 '
+          done
+          docker compose exec -T app wget -q -S -O /dev/null --header 'Sec-Fetch-Site: cross-site' \
+            http://127.0.0.1/relay/someone.t1pal.com/api/v3/version 2>&1 | grep --quiet ' 404 '
       - name: Start it as deploy/compose.yaml does, and check what it serves
         run: |
           docker run --detach --name app --read-only --cap-drop ALL --cap-add NET_BIND_SERVICE \
