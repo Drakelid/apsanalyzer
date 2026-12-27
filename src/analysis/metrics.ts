@@ -32,12 +32,18 @@ export function toSamples(
   const steps = valid.slice(1).map((r, i) => r.time - valid[i]!.time)
   const typical = steps.length === 0 ? 5 * MINUTE : median(steps)
   // Some sensors store a value every 15 minutes. A 10-minute limit would make them look incomplete.
-  const limit = typical > MAX_READING_MS ? MAX_SLOW_READING_MS : MAX_READING_MS
+  const isSlow = (step: number | undefined): boolean =>
+    step !== undefined && step > MAX_READING_MS && step <= MAX_SLOW_READING_MS
+  // Two sensors in one period can have different intervals, so slow steps in a row also count.
+  const limitAt = (i: number): number =>
+    typical > MAX_READING_MS || (isSlow(steps[i]) && (isSlow(steps[i - 1]) || isSlow(steps[i + 1])))
+      ? MAX_SLOW_READING_MS
+      : MAX_READING_MS
   return valid.map((r, i) => ({
     time: r.time,
     // Whole numbers, as sensors give them. 10.0 mmol/L would otherwise become 180.2 and count as high.
     mgdl: Math.round(r.mgdl),
-    weightMs: Math.min(steps[i] ?? typical, limit),
+    weightMs: Math.min(steps[i] ?? typical, limitAt(i)),
     day: clock.dayOf(r.time),
     minute: clock.minuteOf(r.time),
   }))

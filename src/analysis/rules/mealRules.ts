@@ -1,7 +1,8 @@
 import { readableMeals, type Meal, type MealPeriod, type MealWithCurve } from '../meals'
 import { samplesBetween, type Sample } from '../metrics'
 import { bootstrapDifference, excludesZero, median } from '../stats'
-import { MINUTE, type Evidence, type RuleOutcome } from '../types'
+import { sliceByTime } from '../time'
+import { MINUTE, type Evidence, type Factor, type RuleOutcome } from '../types'
 import {
   createInsight,
   found,
@@ -13,6 +14,28 @@ import {
 
 function mealEvidence(meals: readonly Meal[]): readonly Evidence[] {
   return meals.map((m) => ({ day: m.day, start: m.time, end: m.time + m.windowMs }))
+}
+
+/** When the loop stopped counting carbs from a meal. Null when it reported none, or never stopped. */
+function carbsGoneAt(ctx: RuleContext, meal: Meal): number | null {
+  const reported = sliceByTime(
+    ctx.input.loopStatus, meal.time, meal.time + meal.windowMs, (s) => s.time,
+  ).filter((s) => s.cob !== null)
+  const first = reported.findIndex((s) => s.cob! > 0)
+  if (first === -1) return null
+  return reported.slice(first).find((s) => s.cob === 0)?.time ?? null
+}
+
+/** Meals where glucose went on rising after the loop had stopped counting their carbs. */
+function carbsGoneFactor(ctx: RuleContext, meals: readonly Meal[]): readonly Factor[] {
+  const { minCount, minRise } = ctx.config.carbsGone
+  const count = meals.filter((meal) => {
+    const gone = carbsGoneAt(ctx, meal)
+    if (gone === null) return false
+    const after = samplesBetween(ctx.samples, gone, meal.time + meal.windowMs).map((s) => s.mgdl)
+    return after.length > 0 && Math.max(...after) - after[0]! >= minRise
+  }).length
+  return count >= minCount ? [{ id: 'carbsGone', count, total: meals.length }] : []
 }
 
 const PERIODS: readonly MealPeriod[] = ['breakfast', 'lunch', 'dinner', 'night']
@@ -45,6 +68,7 @@ export const largeMealRise: Rule = {
             ruleId: 'H2',
             category: 'high',
             evidence: mealEvidence(meals),
+            factors: carbsGoneFactor(ctx, meals),
             params: {
               period,
               slow,
@@ -178,6 +202,7 @@ export const slowMeals: Rule = {
         ruleId: 'M1',
         category: 'information',
         evidence: mealEvidence(late),
+        factors: carbsGoneFactor(ctx, late),
         params: {
           count: late.length,
           meals: meals.length,
@@ -198,7 +223,7 @@ export const earlyLowLateHigh: Rule = {
     if (missing) return missing
     const { minCount, lowWithinMin, highFromMin, highToMin } = ctx.config.earlyLowLateHigh
     const hits = ctx.meals.flatMap((meal) => {
-      if (meal.bolusAt === null) return []
+      if (meal.bolusAt === null || meal.hasNausea) return []
       const bolusAt = meal.bolusAt
       const low = ctx.lows.find(
         (e) => e.start >= bolusAt && e.start - bolusAt <= lowWithinMin * MINUTE,

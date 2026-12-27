@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG = {
   bolusTiming: { earlyMin: 10, minPerGroup: 8, minDifference: 20 },
   unannounced: { minRise: 54, withinMin: 60, noCarbsMin: 60, minCount: 5 },
   slowMeals: { minMeals: 7, minShare: 0.5, latePeakMin: 120, minLateRise: 30, minRise: 30 },
+  carbsGone: { minCount: 3, minRise: 20 },
   earlyLowLateHigh: { minCount: 3, lowWithinMin: 120, highFromMin: 180, highToMin: 480 },
   fallingInsulin: { recentDays: 3, baselineDays: 7, lookbackDays: 21, minFall: 0.15, week: 20 },
   basal: { minDifference: 0.2, minShare: 0.6, minEligibleDays: 7, minFastingMin: 120 },

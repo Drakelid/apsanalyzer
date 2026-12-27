@@ -52,6 +52,8 @@ export interface Meal {
   /** First carbs taken for a low inside the window. The curve after this is not only the meal. */
   readonly treatedAt: number | null
   readonly nextMealAt: number | null
+  /** Nausea was noted after the meal, so it may not have been absorbed at all. */
+  readonly hasNausea: boolean
   /** Largest manual bolus close to the meal. */
   readonly bolusAt: number | null
   readonly curve: MealCurve | null
@@ -185,7 +187,7 @@ export function findMeals(
     const windowEnd = time + windowMs
     const nextMealAt = groups[index + 1]?.entries[0]!.time ?? null
     const previousStart = groups[index - 1]?.entries[0]!.time ?? -Infinity
-    const nausea = input.tags.some(
+    const hasNausea = input.tags.some(
       (t) => t.kind === 'nausea' && t.time >= time && t.time - time <= NAUSEA_MS,
     )
     const alone =
@@ -201,12 +203,13 @@ export function findMeals(
         period: periodOf(minute, input.mealStarts),
         slow: extended || tagged || slowHours !== null,
         windowMs,
-        clean: alone && covered && !nausea && windowEnd <= input.asOf,
+        clean: alone && covered && !hasNausea && windowEnd <= input.asOf,
         treatedAt:
           treatments.find((t) => t.time > time && t.time < windowEnd)?.time ?? null,
         nextMealAt,
+        hasNausea,
         bolusAt: mainBolus(manual, time),
-        curve: nausea ? null : curveOf(samples, time, curveEnd),
+        curve: hasNausea ? null : curveOf(samples, time, curveEnd),
       },
     ]
   })

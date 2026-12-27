@@ -227,7 +227,7 @@ export type CaveatId =
   | 'pregnancyChange' | 'slowAbsorption' | 'treatmentCarbs' | 'coverage' | 'concentration'
 
 export interface Factor {
-  readonly id: 'correction' | 'basalReduced' | 'recentSmb' | 'tempTarget' | 'exercise' | 'afterMeal'
+  readonly id: 'correction' | 'basalReduced' | 'recentSmb' | 'tempTarget' | 'exercise' | 'afterMeal' | 'carbsGone'
   readonly count: number
   readonly total: number
 }

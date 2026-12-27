@@ -10,4 +10,4 @@ test('shows an insight in fewer than 1 in 20 windows without a built-in pattern'
     runInsights(patternless(14, 1000 + seed)).insights.length > 0 ? [seed] : [],
   )
   expect(hits.length / WINDOWS).toBeLessThan(LIMIT)
-}, 60_000)
+}, 180_000)

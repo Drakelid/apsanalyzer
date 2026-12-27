@@ -23,6 +23,30 @@ function metricsOf(values: readonly number[], targets = TARGETS.general): Metric
   return computeMetrics(toSamples(readings, UTC, Infinity), targets, values.length * 5 * MINUTE)!
 }
 
+describe('sensors with different intervals', () => {
+  const mixed = (switchDay: number) => [
+    ...glucose(switchDay, () => 120),
+    ...glucose(10, () => 120, 15, switchDay),
+  ]
+
+  test('gives full coverage when one sensor reports every 15 minutes and the other every 5', () => {
+    const covered = (switchDay: number, day: number): number =>
+      toSamples(mixed(switchDay), UTC, at(10, 0))
+        .filter((s) => s.day === FIRST_DAY + day)
+        .reduce((sum, s) => sum + s.weightMs, 0) / DAY
+    for (const switchDay of [2, 8]) {
+      expect(covered(switchDay, 1)).toBeCloseTo(1, 2)
+      expect(covered(switchDay, 8)).toBeCloseTo(1, 2)
+    }
+  })
+
+  test('still counts two lost readings as a gap', () => {
+    const readings = glucose(1, (_, m) => (m === 600 || m === 605 ? null : 120))
+    const samples = toSamples(readings, UTC, at(1, 0))
+    expect(samples.find((s) => s.minute === 595)!.weightMs).toBe(10 * MINUTE)
+  })
+})
+
 describe('local time', () => {
   test('uses the offset that applied when the record was made', () => {
     const clock = createClock([

@@ -3,7 +3,7 @@ import { analyze, comparePeriods, dayDetail } from './reports'
 import { TARGETS } from './targets'
 import { at, bump, carbs, FIRST_DAY, glucose, input, manual, patternless, PROFILE, range, smb, temp } from './testing/builder'
 import { createClock, isInPartOfDay } from './time'
-import { DAY, HOUR, MINUTE } from './types'
+import { DAY, HOUR, MINUTE, type HealthContext } from './types'
 
 const period = (from: number, to: number) => ({ startDay: FIRST_DAY + from, endDay: FIRST_DAY + to })
 
@@ -177,6 +177,14 @@ describe('comparePeriods', () => {
     expect(inRange?.difference).toBeGreaterThan(15)
     expect(inRange?.isClear).toBe(true)
     expect(result.pregnancyWarning).toBe(false)
+  })
+
+  test('warns that pregnancy itself changes insulin needs', () => {
+    const context: readonly HealthContext[] = [
+      { id: 'p', kind: 'pregnancy', diabetesType: 'type1', startDay: FIRST_DAY - 100, endDay: null, dueDay: null },
+    ]
+    const result = comparePeriods({ ...data, context }, period(0, 13), period(14, 27))
+    expect(result.kind === 'ok' ? result.pregnancyWarning : result).toEqual(true)
   })
 
   test('says when chance could explain the difference', () => {

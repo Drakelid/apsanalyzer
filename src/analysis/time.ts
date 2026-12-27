@@ -41,6 +41,11 @@ export function sliceByTime<T>(
 }
 
 /** Converts between instants and local time, following recorded offsets through travel and DST. */
+/** 0 is Monday. */
+export function weekdayOf(day: DayNumber): number {
+  return (((day + 3) % 7) + 7) % 7
+}
+
 export function createClock(segments: readonly OffsetSegment[]): LocalClock {
   const sorted = [...segments].sort((a, b) => a.from - b.from)
   const offsetAt = (time: number): number => {
@@ -64,7 +69,7 @@ export function createClock(segments: readonly OffsetSegment[]): LocalClock {
     },
     dayStart: (day) => timeAt(day, 0),
     timeAt,
-    weekday: (day) => (((day + 3) % 7) + 7) % 7,
+    weekday: weekdayOf,
   }
 }
 
