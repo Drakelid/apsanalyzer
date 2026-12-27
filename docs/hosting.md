@@ -8,19 +8,45 @@ You need:
 - a domain or subdomain used only for this app, for example `aps.example.com`. Everything on the same address shares browser storage, so another site there could read the app's data.
 - a Nightscout site with HTTPS, version 15.0.9 or later.
 
-## The short way: Docker
+## Coolify
+
+Coolify builds the app from the GitHub repository and handles the domain name and the HTTPS certificate. No environment variables or storage are needed.
+
+1. Point the domain name, for example `aps.example.com`, to the Coolify server.
+2. The repository is private, so Coolify needs access to it. In Coolify, open **Sources**, add a **GitHub App**, and install it for this repository only. A read-only deploy key also works, but then updates on push need a webhook.
+3. In a project, choose **New** and **Private Repository (with GitHub App)**. Pick the repository and the branch to deploy.
+4. Use these settings:
+
+   | Setting | Value |
+   |---|---|
+   | Build pack | Dockerfile |
+   | Base directory | `/` |
+   | Dockerfile location | `/Dockerfile` |
+   | Ports exposes | `80` |
+   | Domain | `https://aps.example.com`. Start with `https://`, so that Coolify gets a certificate |
+
+5. Leave **Healthcheck** in Coolify turned off. The image has its own check, and Coolify uses it. If you do turn it on, use port `80` and path `/`.
+6. Choose **Deploy**. When it is done, open the address and continue with [step 3](#3-allow-the-app-in-nightscout).
+
+With a GitHub App, Coolify deploys every push to the chosen branch. It does not wait for the GitHub checks, so deploy a branch that only receives checked changes, such as `main`.
+
+Do not set `SITE_ADDRESS` in Coolify. It would make the app's own web server ask for a certificate, which Coolify already does. Coolify also passes environment variables to the build, so do not set `VITE_PREGNANCY_MODE` there either, except as described under [Pregnancy mode](#pregnancy-mode).
+
+If the deployment succeeds but the address does not open or shows a certificate warning, check that the domain name points to the server and that ports 80 and 443 are open.
+
+## Docker without a proxy
 
 On a server with Docker, where ports 80 and 443 are free and the domain name already points to the server:
 
 ```sh
 git clone https://github.com/Drakelid/apsanalyzer.git
 cd apsanalyzer
-SITE_ADDRESS=aps.example.com docker compose up -d --build
+SITE_ADDRESS=aps.example.com docker compose -f deploy/compose.yaml up -d --build
 ```
 
 This builds the app and serves it with Caddy, which gets and renews the HTTPS certificate and sets all the headers in step 2. Continue with step 3. To update, run `git pull` and the last command again.
 
-If another web server already uses those ports, build the app as in step 1 and let that server deliver the files.
+If another web server already uses those ports, let it pass requests on to the image, which answers over plain HTTP on port 80 unless `SITE_ADDRESS` is set. Or build the app as in step 1 and let that server deliver the files.
 
 ## 1. Build the app
 
@@ -102,4 +128,4 @@ Pregnancy mode is left out unless the app is built with `VITE_PREGNANCY_MODE=on`
 
 ## Updates
 
-Build again and replace the files. The app asks the user before it switches to the new version. Data in the browser is kept.
+Coolify builds again when the branch changes. Otherwise, build again and replace the files. The app asks the user before it switches to the new version. Data in the browser is kept.

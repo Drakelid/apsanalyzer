@@ -543,6 +543,7 @@ IndexedDB stores: `connections`, `syncStates`, `glucose`, `treatments`, `status`
 ### 8.4 Hosting
 
 - Any static web host with HTTPS works, including the user's own server. The app's files contain no personal data.
+- The repository has a Dockerfile that serves the app over plain HTTP behind a proxy, for example with Coolify, and a compose file for a server without a proxy.
 - GitHub Pages does not support private repositories on the free plan, so it needs a paid plan, a public repository or another host.
 - Use a dedicated domain or subdomain, because browser storage is shared by everything on the same address.
 - Never put a Nightscout address or token in the build or the repository.

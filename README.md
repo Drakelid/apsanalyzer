@@ -25,7 +25,7 @@ This is not a medical device and must not be used for treatment decisions. It do
 
 ## Use it
 
-1. Put the built files on a web host with HTTPS, and allow the app in Nightscout. See [docs/hosting.md](docs/hosting.md).
+1. Put the app on a web host with HTTPS, for example with Coolify, and allow the app in Nightscout. See [docs/hosting.md](docs/hosting.md).
 2. Open the address on the phone, choose **Connect Nightscout**, and enter the site address and a token with the `readable` role. Never enter your `API_SECRET`.
 3. Add the app to the home screen. The browser is then less likely to delete its data.
 4. Save a backup file from **Settings**. Targets, health context and tags exist only in your browser.
@@ -47,7 +47,7 @@ pnpm dev        # http://localhost:5173
 | `pnpm test` | Unit and integration tests |
 | `pnpm coverage` | The same tests, with coverage limits |
 | `pnpm e2e` | Builds the app and tests it in Chromium and WebKit. Run `pnpm exec playwright install chromium webkit` once first |
-| `docker compose up -d --build` | Serves the app with HTTPS on a server. See [docs/hosting.md](docs/hosting.md) |
+| `docker compose -f deploy/compose.yaml up -d --build` | Serves the app with HTTPS on a server. See [docs/hosting.md](docs/hosting.md) |
 | `pnpm icons` | Makes the PNG icons from `public/icon.svg` |
 
 ```
@@ -55,7 +55,7 @@ src/analysis   Metrics, event detection and insight rules. Pure functions, no br
 src/data       Connectors, file import, storage in IndexedDB, sync, backup
 src/app        Screens, charts, texts and the analysis worker
 e2e            Browser tests against demo data and a mock Nightscout
-deploy         Web server settings for the Docker image
+deploy         Web server settings for the Docker image, and a compose file for a server without a proxy
 ```
 
 The thresholds for all insights are in [src/analysis/rules/config.ts](src/analysis/rules/config.ts).

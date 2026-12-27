@@ -1,5 +1,6 @@
-# Serves the built app. Caddy gets and renews the HTTPS certificate on its own when
-# SITE_ADDRESS is a domain name that points to this server.
+# Serves the built app. With SITE_ADDRESS=:80 it answers over plain HTTP for any domain name, for
+# use behind a proxy that handles HTTPS. When SITE_ADDRESS is a domain name that points to this
+# server, Caddy gets and renews the HTTPS certificate on its own.
 {
 	admin off
 }
@@ -26,4 +27,12 @@
 	header @versioned Cache-Control "public, max-age=31536000, immutable"
 	header @checked Cache-Control no-cache
 	header /manifest.webmanifest Content-Type application/manifest+json
+}
+
+# For the health check in the Dockerfile. Works the same whatever SITE_ADDRESS is, and cannot be
+# reached from outside the container.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	root {$SITE_ROOT:/srv}
+	file_server
 }

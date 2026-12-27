@@ -1,7 +1,10 @@
-# Start with: SITE_ADDRESS=aps.example.com docker compose up -d --build
+# For a server without a proxy of its own. For Coolify, use the Dockerfile instead. Start from the
+# top folder: SITE_ADDRESS=aps.example.com docker compose -f deploy/compose.yaml up -d --build
+name: apsanalyzer
+
 services:
   app:
-    build: .
+    build: ..
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS to the domain name of the app}
