@@ -23,6 +23,9 @@ Thumbs.db
 
 # Real health data must never be committed. Test fixtures are synthetic.
 /private-data/
+*.csv
+*.har
+aps-analyzer-backup-*.json
 *.db
 *.db-shm
 *.db-wal
