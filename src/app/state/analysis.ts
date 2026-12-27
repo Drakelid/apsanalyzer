@@ -75,6 +75,8 @@ export type AnalysisState<T> =
 
 interface Settled<T> {
   readonly key: string
+  /** The revision of the data that the result was asked for. */
+  readonly revision: number
   readonly state: AnalysisState<T>
 }
 
@@ -89,7 +91,7 @@ export function useAnalysis<R extends AnalysisRequest>(
   useEffect(() => {
     let isCurrent = true
     const finish = (state: AnalysisState<ReplyFor<R['kind']>>): void => {
-      if (isCurrent) setSettled({ key, state })
+      if (isCurrent) setSettled({ key, revision: current, state })
     }
     runOnce(JSON.parse(key) as R).then(
       (reply) => finish({ status: 'ready', data: reply as ReplyFor<R['kind']> }),
@@ -100,5 +102,9 @@ export function useAnalysis<R extends AnalysisRequest>(
     }
   }, [key, current])
 
-  return settled !== null && settled.key === key ? settled.state : { status: 'loading' }
+  if (settled === null || settled.key !== key) return { status: 'loading' }
+  // "No data" from before an import must not be shown while the imported data is being read.
+  const { state } = settled
+  const isOutdated = settled.revision !== current
+  return isOutdated && state.status === 'ready' && !state.data.hasData ? { status: 'loading' } : state
 }

@@ -2,9 +2,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { DEFAULT_CONFIG } from '../../analysis/rules/config'
 import { isActiveOn, isPregnancy } from '../../analysis/targets'
+import { createClock } from '../../analysis/time'
 import type { HealthContext, Insight } from '../../analysis/types'
 import { RangeBar } from '../charts/RangeBar'
-import { DayTile } from '../charts/SmallCharts'
+import { DayTile } from '../charts/DayTiles'
 import { PeriodPicker, usePeriod } from '../components/period'
 import { DataQuality, StatList } from '../components/stats'
 import { Checkbox, Field, LoadFailed, Loading, NoData, Section } from '../components/ui'
@@ -12,7 +13,7 @@ import { useAnalysis } from '../state/analysis'
 import { PREGNANCY_MODE } from '../state/config'
 import { db, isDismissed, useDismissals, useFormatter } from '../state/database'
 import type { ReportReply } from '../state/protocol'
-import { formatLongDay, formatPeriod, plural, type Formatter } from '../text/format'
+import { formatClock, formatDay, formatLongDay, formatPeriod, plural, type Formatter } from '../text/format'
 import { CONTEXT_NAMES, contextText } from '../text/context'
 import { insightText, revealsContext, TOPICS } from '../text/insights'
 import { TARGET_NAMES, targetRange } from '../text/targets'
@@ -62,7 +63,8 @@ interface PrintedReportProps {
 }
 
 function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps) {
-  const { report, today } = reply
+  const { report, today, newestGlucose } = reply
+  const clock = createClock(reply.offsets)
   const contexts = useLiveQuery(() => db.contexts.toArray(), []) ?? []
   const relevant = contexts.filter(
     (c) => (PREGNANCY_MODE || (c.kind !== 'pregnancy' && c.kind !== 'afterBirth')) && overlaps(c, report.period),
@@ -76,7 +78,9 @@ function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps
           <h2>Glucose report, {formatPeriod(report.period)}</h2>
           {(name !== '' || born !== '') && <p>{[name, born].filter((t) => t !== '').join(', born ')}</p>}
           <p className="small muted">
-            Made with APS Analyzer on {formatLongDay(today)} from data the user collected. Not for treatment decisions on its own.
+            Made with APS Analyzer on {formatLongDay(today)} from data the user collected.
+            {newestGlucose !== null && ` The newest glucose value is from ${formatDay(clock.dayOf(newestGlucose))}, ${formatClock(clock.minuteOf(newestGlucose))}.`}
+            {' '}Not for treatment decisions on its own. Any change of settings should be discussed with the care team.
           </p>
         </header>
         {withContext && relevant.length > 0 && (
@@ -136,7 +140,6 @@ function PrintedInsights({ insights, withContext, f }: PrintedInsightsProps) {
           </div>
         )
       })}
-      {shown.length > 0 && <p className="small muted">Settings should only be changed together with the care team.</p>}
     </Section>
   )
 }

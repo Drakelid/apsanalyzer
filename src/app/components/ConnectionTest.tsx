@@ -6,9 +6,10 @@ const MARKS = { ok: '✓', warning: '!', failed: '✕' } as const
 
 export function TestResult({ report }: { readonly report: TestReport }) {
   const now = Date.now()
+  const isClean = report.checks.every((c) => c.result === 'ok')
   return (
-    <Notice kind={report.passed ? 'note' : 'alert'} live>
-      <h2>{report.passed ? 'The connection works, with notes' : 'The connection does not work yet'}</h2>
+    <Notice kind={isClean ? 'info' : report.passed ? 'note' : 'alert'} live>
+      <h2>{isClean ? 'The connection works' : report.passed ? 'The connection works, with notes' : 'The connection does not work yet'}</h2>
       <ul className="items">
         {report.checks.map((check) => {
           const detail = checkDetail(check, now)

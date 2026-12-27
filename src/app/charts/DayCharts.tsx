@@ -36,6 +36,26 @@ function steps(detail: DayDetail, key: 'delivered' | 'scheduled'): readonly Poin
   })
 }
 
+function basalSummary({ basal }: DayDetail): string {
+  const total = (key: 'delivered' | 'scheduled'): string =>
+    formatUnits(basal.reduce((sum, b) => sum + (b[key] * (b.end - b.start)) / HOUR, 0))
+  return `${total('delivered')} of basal was delivered and ${total('scheduled')} was scheduled.`
+}
+
+function highestStatus(
+  { status }: DayDetail,
+  key: 'iob' | 'cob',
+  show: (value: number) => string,
+  minuteOf: (time: number) => number,
+): string {
+  const known = status.flatMap((s) => (s[key] === null ? [] : [{ time: s.time, value: s[key] }]))
+  if (known.length === 0) return 'The loop did not report this.'
+  const highest = known.reduce((a, b) => (b.value > a.value ? b : a))
+  return highest.value <= 0
+    ? 'Never above zero.'
+    : `Highest ${show(highest.value)} at ${formatClock(minuteOf(highest.time))}.`
+}
+
 /** Glucose, basal, IOB and COB on one time axis, each with its own scale. */
 export function DayCharts({ detail, minuteOf, f }: DayChartsProps) {
   const [time, setTime] = useState<number | null>(null)
@@ -76,6 +96,7 @@ export function DayCharts({ detail, minuteOf, f }: DayChartsProps) {
       {basal.length > 0 && (
         <>
           <h3>Basal, units per hour</h3>
+          <p className="small muted">{basalSummary(detail)}</p>
           <Plot {...common} label="Delivered and scheduled basal through the day" height={110} yRange={[0, top(basalTicks)]} yTicks={basalTicks}>
             {(scale) => (
               <>
@@ -92,12 +113,14 @@ export function DayCharts({ detail, minuteOf, f }: DayChartsProps) {
       {status.length > 0 && (
         <>
           <h3>Insulin on board, units</h3>
+          <p className="small muted">{highestStatus(detail, 'iob', formatUnits, minuteOf)}</p>
           <Plot {...common} label="Insulin on board through the day" height={90} yRange={[0, top(iobTicks)]} yTicks={iobTicks}>
             {(scale) => (
               <path className="trace" d={linePath(withGaps(status.map((s) => ({ time: s.time, y: s.iob }))), scale)} />
             )}
           </Plot>
           <h3>Carbs on board as reported by the loop, grams</h3>
+          <p className="small muted">{highestStatus(detail, 'cob', (v) => `${Math.round(v)} g`, minuteOf)}</p>
           <Plot {...common} label="Carbs on board through the day" height={90} yRange={[0, top(cobTicks)]} yTicks={cobTicks}>
             {(scale) => (
               <path className="trace second" d={linePath(withGaps(status.map((s) => ({ time: s.time, y: s.cob }))), scale)} />

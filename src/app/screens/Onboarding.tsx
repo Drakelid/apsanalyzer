@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { addDemoConnection } from '../../data/connections'
 import { Checkbox, Notice, Screen, Section, Segments } from '../components/ui'
 import { RestoreForm } from '../components/BackupForms'
+import { InstallHint } from '../components/InstallHint'
+import { SourceNotes } from '../components/SourceNotes'
 import { changePreferences, db } from '../state/database'
 import { navigate } from '../state/router'
 import { markUsed, requestPersistentStorage, wasUsed } from '../state/storage'
@@ -69,7 +71,9 @@ export function Onboarding() {
           range in Settings.
         </p>
       </Section>
+      <InstallHint />
       <Section title="Where is your data?">
+        <SourceNotes ids={['nightscout', 'file', 'demo']} />
         <Checkbox checked={accepted} onChange={setAccepted}>
           I understand that this app is not for treatment decisions, and that I should discuss
           changes to my treatment with my care team.

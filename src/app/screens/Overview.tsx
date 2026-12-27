@@ -1,13 +1,14 @@
 import { DEFAULT_CONFIG } from '../../analysis/rules/config'
 import type { AnalysisReport } from '../../analysis/reports'
+import { weekdayOf } from '../../analysis/time'
 import type { DayNumber } from '../../analysis/types'
 import { DAY } from '../../analysis/types'
 import { CheckList, InsightCard } from '../components/insights'
 import { PeriodPicker, usePeriod } from '../components/period'
-import { DataQuality, StatList } from '../components/stats'
+import { DataQuality, RangeChange, StatList } from '../components/stats'
 import { LoadFailed, Loading, NoData, Notice, Screen, Section } from '../components/ui'
 import { RangeBar } from '../charts/RangeBar'
-import { AfterBirthReminder } from '../components/PregnancyInformation'
+import { AfterBirthReminder, InsulinCheckNotice } from '../components/PregnancyInformation'
 import { useAnalysis } from '../state/analysis'
 import { PREGNANCY_MODE } from '../state/config'
 import {
@@ -49,6 +50,7 @@ function OverviewContent({ reply, f }: { readonly reply: ReportReply; readonly f
     <>
       <UrgentInsights report={report} f={f} />
       {PREGNANCY_MODE && <AfterBirthReminder />}
+      {PREGNANCY_MODE && <InsulinCheckNotice report={report.insights} />}
       <ConnectionNotice />
       {report.veryLow !== null && report.veryLow > VERY_LOW_LIMIT && (
         <Notice kind="alert">
@@ -84,11 +86,7 @@ function Figures({ reply, f }: { readonly reply: ReportReply; readonly f: Format
               <span className="muted small">{targetRange(targets, f)}</span>
             </span>
           </p>
-          {report.previous !== null && (
-            <p className="muted">
-              {signed(metrics.inRange - report.previous.inRange)} percentage points from the period before
-            </p>
-          )}
+          <RangeChange metrics={metrics} previous={report.previous} />
           {report.parts.length > 1 && (
             <p className="small muted">
               Your targets changed in this period. These figures are for {formatPeriod(part)}.{' '}
@@ -190,7 +188,7 @@ interface WeeklySummaryProps {
 /** Shown the first time the app is opened each week, until it is closed. */
 function WeeklySummary({ today, f }: WeeklySummaryProps) {
   const { weeklySeen } = usePreferences()
-  const monday = today - ((((today + 3) % 7) + 7) % 7)
+  const monday = today - weekdayOf(today)
   if (weeklySeen !== null && weeklySeen >= monday) return null
   return <WeeklyCard monday={monday} f={f} />
 }

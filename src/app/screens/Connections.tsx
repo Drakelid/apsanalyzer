@@ -3,6 +3,7 @@ import type { DataType } from '../../analysis/types'
 import { addDemoConnection } from '../../data/connections'
 import type { Connection } from '../../data/db'
 import { summarizeConnection } from '../../data/store'
+import { SourceNotes } from '../components/SourceNotes'
 import { Screen, Section, Select } from '../components/ui'
 import { changePreferences, db, useConnections, usePreferences } from '../state/database'
 import { pathTo } from '../state/router'
@@ -44,6 +45,7 @@ export function Connections() {
             </button>
           )}
         </div>
+        <SourceNotes ids={connections.length === 0 ? ['nightscout', 'file', 'demo'] : ['nightscout', 'file']} />
       </Section>
       {connections.length > 1 && <MainSources connections={connections} />}
     </Screen>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles.css'
+import './charts.css'
 import './print.css'
 
 // Without this, zod tries to compile code, which the content security policy blocks.

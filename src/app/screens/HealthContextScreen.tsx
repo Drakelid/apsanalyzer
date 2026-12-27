@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { pregnancyWeek } from '../../analysis/rules/settingsRules'
 import { dayFromIso, dayToIso } from '../../analysis/time'
-import type { DiabetesType, HealthContext } from '../../analysis/types'
+import type { DayNumber, DiabetesType, HealthContext } from '../../analysis/types'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { DateField } from '../components/DateField'
 import { PregnancyInformation } from '../components/PregnancyInformation'
@@ -131,14 +131,16 @@ const PREGNANCY_DAYS = 280
 function PregnancyForm() {
   const [diabetesType, setDiabetesType] = useState<DiabetesType>('type1')
   const [due, setDue] = useState('')
+  const [chosenStart, setChosenStart] = useState<DayNumber | null>(null)
   const [isConfirmed, setIsConfirmed] = useState(false)
   const day = dayFromIso(due)
   const isValid = Number.isFinite(day) && day > today() - 21 && day <= today() + PREGNANCY_DAYS
+  const startDay = chosenStart ?? (isValid ? Math.min(today(), day - PREGNANCY_DAYS) : today())
   const start = (): void => {
     void addContext({
       kind: 'pregnancy', diabetesType,
       dueDay: isValid ? day : null,
-      startDay: isValid ? Math.min(today(), day - PREGNANCY_DAYS) : today(),
+      startDay,
       endDay: null,
     })
   }
@@ -149,6 +151,10 @@ function PregnancyForm() {
       <Field label="Due date" hint="Optional. Used to show the week, and to apply pregnancy targets from the start.">
         {(ids) => <input {...ids} type="date" min={dayToIso(today() - 21)} max={dayToIso(today() + PREGNANCY_DAYS)} value={due} onChange={(e) => setDue(e.target.value)} />}
       </Field>
+      <DateField
+        label="Use pregnancy targets from" hint="Days before this keep your other targets."
+        value={startDay} min={today() - PREGNANCY_DAYS - 21} onChange={setChosenStart}
+      />
       <Checkbox checked={isConfirmed} onChange={setIsConfirmed}>
         My pregnancy care team knows that I use AAPS. I understand that this app does not monitor me, and
         that no message does not mean that all is well.

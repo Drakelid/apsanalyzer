@@ -23,6 +23,7 @@ export type CheckId =
   | 'glucose'
   | 'treatments'
   | 'loop'
+  | 'profile'
 
 export type CheckResult = 'ok' | 'warning' | 'failed'
 

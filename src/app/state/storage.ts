@@ -25,6 +25,11 @@ export function clearUsed(): void {
   }
 }
 
+/** Whether the app was opened from the home screen instead of in a browser tab. */
+export function isInstalled(): boolean {
+  return window.matchMedia('(display-mode: standalone)').matches
+}
+
 export async function isStoragePersistent(): Promise<boolean> {
   return (await navigator.storage?.persisted?.()) ?? false
 }

@@ -15,6 +15,7 @@ const longDate = new Intl.DateTimeFormat(LOCALE, {
 
 export const formatDay = (day: DayNumber): string => weekdayDate.format(day * DAY)
 export const formatShortDay = (day: DayNumber): string => shortDate.format(day * DAY)
+export const formatDayOfMonth = (day: DayNumber): string => String(new Date(day * DAY).getUTCDate())
 export const formatLongDay = (day: DayNumber): string => longDate.format(day * DAY)
 
 export function formatPeriod({ startDay, endDay }: Period): string {

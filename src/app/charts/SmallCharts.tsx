@@ -4,52 +4,27 @@ import { bandOf, type BandId } from '../../analysis/metrics'
 import { mean } from '../../analysis/stats'
 import type { DayReport, MealReport, WeekReport } from '../../analysis/reports'
 import type { DayNumber, TargetProfile } from '../../analysis/types'
-import { formatClock, formatDay, formatDuration, formatPercent, formatPeriod, formatShortDay, type Formatter } from '../text/format'
-import { pathTo } from '../state/router'
-import { dayToIso } from '../../analysis/time'
+import { formatClock, formatDay, formatDuration, formatPeriod, formatShortDay, type Formatter } from '../text/format'
 import { ChartTable } from './ChartTable'
-import { BAND_NAMES, ThinRangeBar } from './RangeBar'
+import { dayPath } from './DayTiles'
+import { BAND_NAMES } from './RangeBar'
 import { glucoseAxis, valueTicks } from './glucoseAxis'
 import { DAY_TICKS, linePath, Plot, type Point, type Tick } from './Plot'
 
 const quarterPoints = (day: DayReport): readonly Point[] =>
   day.quarters.map((y, i) => ({ x: i * 15 + 7.5, y }))
 
-export const dayPath = (day: DayNumber): string => pathTo('day', dayToIso(day))
-
-interface DayTileProps {
-  readonly day: DayReport
-  readonly targets: TargetProfile
-}
-
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
-const TILE = { width: 140, height: 56, top: 300 }
 
-/** One day in the calendar of daily profiles. */
-export function DayTile({ day, targets }: DayTileProps) {
-  const y = (mgdl: number): number =>
-    TILE.height - ((Math.min(TILE.top, Math.max(40, mgdl)) - 40) / (TILE.top - 40)) * TILE.height
-  const limits = day.metrics?.targets ?? targets
-  const inRange = day.metrics === null ? 'no data' : `${formatPercent(day.metrics.inRange)} in range`
-  return (
-    <a className="day-tile" href={dayPath(day.day)}>
-      <span className="day-name">
-        <span>{formatDay(day.day)}</span>
-        <span>{day.metrics === null ? '–' : formatPercent(day.metrics.inRange)}</span>
-      </span>
-      <span className="chart">
-        <svg viewBox={`0 0 ${TILE.width} ${TILE.height}`} role="img" aria-label={inRange}>
-          <rect className="target" width={TILE.width} y={y(limits.upper)} height={y(limits.lower) - y(limits.upper)} />
-          {day.quarters.map((value, i) =>
-            value === null ? null : (
-              <circle key={i} className={`dot-${bandOf(value, limits)}`} cx={((i + 0.5) / 96) * TILE.width} cy={y(value)} r={1.4} />
-            ),
-          )}
-        </svg>
-      </span>
-      {day.metrics !== null && <ThinRangeBar metrics={day.metrics} />}
-    </a>
-  )
+/** Where the drawn days differ most from each other. */
+function overlaySummary(days: readonly DayReport[], f: Formatter): string {
+  const slots = Array.from({ length: 96 }, (_, slot) => {
+    const values = days.flatMap((d) => (d.quarters[slot] == null ? [] : [d.quarters[slot]]))
+    return { slot, count: values.length, low: Math.min(...values), high: Math.max(...values) }
+  }).filter((s) => s.count > 1)
+  if (slots.length === 0) return 'Choose at least two days to compare them.'
+  const widest = slots.reduce((a, b) => (b.high - b.low > a.high - a.low ? b : a))
+  return `The days differ most around ${formatClock(widest.slot * 15)}, from ${f.value(widest.low)} to ${f.glucose(widest.high)}.`
 }
 
 interface OverlayChartProps {
@@ -94,6 +69,7 @@ export function OverlayChart({ days, targets, f }: OverlayChartProps) {
         <li><span className="swatch line bg-series-1" />{days.length > 0 ? formatDay(days[days.length - 1]!.day) : 'Newest day'}</li>
         <li><span className="swatch line bg-muted" />Other days</li>
       </ul>
+      <figcaption>{overlaySummary(days, f)}</figcaption>
       <ChartTable columns={['Time', 'Lowest', 'Highest', 'Days']} rows={overlayRows(days, f)} />
     </figure>
   )
@@ -108,6 +84,13 @@ function overlayRows(days: readonly DayReport[], f: Formatter) {
       cells: [...(values.length === 0 ? ['–', '–'] : [f.value(Math.min(...values)), f.value(Math.max(...values))]), String(count)],
     }
   })
+}
+
+interface PickedHour {
+  readonly day: DayReport
+  readonly hour: number
+  /** Touched or clicked, so it stays while the pointer moves to the link. */
+  readonly isKept: boolean
 }
 
 interface HeatmapProps {
@@ -171,7 +154,7 @@ function HeatmapLegend({ targets }: { readonly targets: TargetProfile }) {
 
 /** Mean glucose for each hour and day, coloured by range. The number is in the readout. */
 export function Heatmap({ days, targets, f }: HeatmapProps) {
-  const [picked, setPicked] = useState<{ readonly day: DayReport; readonly hour: number } | null>(null)
+  const [picked, setPicked] = useState<PickedHour | null>(null)
   const left = 52
   const width = left + 24 * CELL.width
   const height = days.length * CELL.height + 18
@@ -182,7 +165,10 @@ export function Heatmap({ days, targets, f }: HeatmapProps) {
         {picked === null ? (
           <span className="muted">Touch a square to see its value.</span>
         ) : (
-          <><strong>{formatDay(picked.day.day)}, {formatClock(picked.hour * 60)}</strong> {value == null ? 'no data' : f.glucose(value)}</>
+          <>
+            <strong>{formatDay(picked.day.day)}, {formatClock(picked.hour * 60)}</strong>{' '}
+            {value == null ? 'no data' : f.glucose(value)} <a href={dayPath(picked.day.day)}>Open the day</a>
+          </>
         )}
       </p>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Mean glucose by hour and day">
@@ -196,9 +182,10 @@ export function Heatmap({ days, targets, f }: HeatmapProps) {
             )}
             {day.hours.map((mgdl, hour) => {
               const [x, y] = [left + hour * CELL.width, 18 + row * CELL.height]
-              const pick = (): void => setPicked({ day, hour })
+              const hover = (): void => setPicked((now) => (now?.isKept === true ? now : { day, hour, isKept: false }))
+              const keep = (): void => setPicked({ day, hour, isKept: true })
               return (
-                <g key={hour} onPointerEnter={pick} onPointerDown={pick}>
+                <g key={hour} onPointerEnter={hover} onPointerDown={keep}>
                   {mgdl === null
                     ? <rect className="cell-empty" x={x} y={y} width={CELL.width - 1} height={CELL.height - 1} />
                     : <Cell band={bandOf(mgdl, day.metrics?.targets ?? targets)} x={x} y={y} />}
@@ -361,6 +348,8 @@ export function MealChart({ meal, f, title }: MealChartProps) {
   const lowest = Math.min(-18, ...known)
   const highest = Math.max(54, ...known)
   const last = (meal.curve.length - 1) * 15
+  const peak = Math.max(...known)
+  const peakAt = formatDuration(meal.curve.indexOf(peak) * 15)
   const xTicks = Array.from({ length: Math.floor(last / 60) + 1 }, (_, h) => ({ value: h * 60, label: `${h} h` }))
   const yTicks = [0, 54, 108, 162].filter((v) => v <= highest).map((v) => ({ value: v, label: v === 0 ? '0' : `+${f.value(v)}` }))
   return (
@@ -368,6 +357,7 @@ export function MealChart({ meal, f, title }: MealChartProps) {
       <Plot label={`Typical change in glucose after ${title}`} height={150} xRange={[0, last]} yRange={[lowest, highest]} xTicks={xTicks} yTicks={yTicks}>
         {(scale) => <path className="trace" d={linePath(meal.curve.map((y, i) => ({ x: i * 15, y })), scale)} />}
       </Plot>
+      <figcaption>The typical curve is highest {peakAt} after eating, {f.change(peak)} from the start.</figcaption>
       <ChartTable
         columns={['After the meal', 'Change']}
         rows={meal.curve.flatMap((v, i) => (i % 2 === 0 ? [{ name: formatDuration(i * 15), cells: [v === null ? '–' : f.change(v)] }] : []))}

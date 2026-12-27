@@ -49,6 +49,13 @@ function bolus(connectionId: string, time: number, offsetMin: number | null = nu
   }
 }
 
+function carbs(connectionId: string, time: number): DataRecord {
+  return {
+    key: `${connectionId}|c${time}`, connectionId, time, offsetMin: null, kind: 'carbs',
+    value: { time, grams: 40, durationMs: 0 },
+  }
+}
+
 type ProfileRecord = Extract<DataRecord, { kind: 'profile' }>
 
 function profile(
@@ -77,11 +84,13 @@ describe('two sources', () => {
       sgv('a', at(0)), sgv('a', at(5)), sgv('a', at(60)),
       sgv('b', at(1), 200), sgv('b', at(30), 200), sgv('b', at(61), 200),
       bolus('a', at(0)), bolus('b', at(1)),
+      carbs('a', at(0)), carbs('b', at(1)),
     ])
     const { input, sources } = await loadInput(db, { now: NOW, period: 14, deviceOffset: UTC })
     expect(input.boluses).toHaveLength(1)
+    expect(input.carbs).toHaveLength(1)
     expect(input.glucose.map((g) => g.mgdl)).toEqual([100, 100, 200, 100])
-    expect(sources).toEqual({ glucose: 'a', insulin: 'a' })
+    expect(sources).toEqual({ glucose: 'a', insulin: 'a', carbs: 'a' })
   })
 
   test('uses the main source the user has chosen', async () => {

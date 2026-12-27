@@ -1,3 +1,4 @@
+import { InstallHint } from '../components/InstallHint'
 import { Screen } from '../components/ui'
 import { pathTo } from '../state/router'
 
@@ -20,6 +21,7 @@ export function More() {
           </li>
         ))}
       </ul>
+      <InstallHint />
       <p className="small muted">
         This app is not for treatment decisions. Discuss changes to your treatment with your care team.
         Version {__APP_VERSION__}

@@ -18,6 +18,8 @@ interface ReplyBase {
 export interface ReportReply extends ReplyBase {
   readonly kind: 'report'
   readonly report: AnalysisReport
+  /** Time of the newest glucose value in the period. */
+  readonly newestGlucose: number | null
   readonly hasOtherConcentration: boolean
 }
 

@@ -2,12 +2,13 @@ import { useState } from 'react'
 import type { Episode } from '../../analysis/episodes'
 import type { Metrics } from '../../analysis/metrics'
 import { dayBlocks, type AnalysisReport, type BlockReport } from '../../analysis/reports'
-import { createClock, dayToIso, isInPartOfDay } from '../../analysis/time'
+import { createClock, dayToIso, isInPartOfDay, weekdayOf } from '../../analysis/time'
 import { AgpChart } from '../charts/AgpChart'
 import { RangeBar, ThinRangeBar } from '../charts/RangeBar'
-import { BasalChart, DayTile, Heatmap, MealChart, OverlayChart, TrendChart } from '../charts/SmallCharts'
+import { DayCalendar, dayPath, DayTile } from '../charts/DayTiles'
+import { BasalChart, Heatmap, MealChart, OverlayChart, TrendChart } from '../charts/SmallCharts'
 import { PeriodPicker, usePeriod } from '../components/period'
-import { DataQuality, StatList } from '../components/stats'
+import { DataQuality, RangeChange, StatList } from '../components/stats'
 import { LoadFailed, Loading, NoData, Notice, Screen, Section, Segments, Select } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
 import { useFormatter, usePreferences } from '../state/database'
@@ -52,12 +53,19 @@ export function Reports({ report }: ReportsProps) {
       {state.status === 'failed' && <LoadFailed />}
       {state.status === 'ready' && (
         <>
-          <p className="muted">{formatPeriod(state.data.report.period)}</p>
+          <p className="muted">{formatPeriod(state.data.report.period)}. {coverageText(state.data.report)}</p>
           <ReportContent id={id} reply={state.data} f={f} />
         </>
       )}
     </Screen>
   )
+}
+
+function coverageText({ parts }: AnalysisReport): string {
+  const known = parts.flatMap((p) => (p.metrics === null ? [] : [{ part: p, share: formatPercent(p.metrics.coverage * 100) }]))
+  if (known.length === 0) return ''
+  if (parts.length === 1) return `Sensor coverage ${known[0]!.share}.`
+  return `Sensor coverage ${known.map(({ part, share }) => `${share} on ${formatPeriod(part)}`).join(', ')}.`
 }
 
 interface ContentProps {
@@ -112,7 +120,13 @@ function RangeReport({ report, f }: ContentProps) {
       {report.parts.map((part) => (
         <Section key={part.startDay} title={report.parts.length === 1 ? TARGET_NAMES[part.targets.kind] : `${formatPeriod(part)}: ${TARGET_NAMES[part.targets.kind]}`}>
           <p className="muted">Target range {targetRange(part.targets, f)}</p>
-          {part.metrics === null ? <p>No data.</p> : <><RangeBar metrics={part.metrics} f={f} /><DataQuality metrics={part.metrics} /></>}
+          {part.metrics === null ? <p>No data.</p> : (
+            <>
+              {report.parts.length === 1 && <RangeChange metrics={part.metrics} previous={report.previous} />}
+              <RangeBar metrics={part.metrics} f={f} />
+              <DataQuality metrics={part.metrics} />
+            </>
+          )}
         </Section>
       ))}
       <Section title="By time of day">{scope}<BreakdownTable blocks={report.blocks} nameOf={(id) => BLOCK_NAMES[id] ?? id} /></Section>
@@ -196,10 +210,8 @@ function StatisticsReport({ report, f }: ContentProps) {
 function DaysReport({ report }: { readonly report: AnalysisReport }) {
   return (
     <>
-      <p className="small muted">The number is time in range. Touch a day to open it.</p>
-      <div className="day-grid">
-        {[...report.days].reverse().map((d) => <DayTile key={d.day} day={d} targets={report.parts[report.parts.length - 1]!.targets} />)}
-      </div>
+      <p className="small muted">The newest week is first. The number is time in range. Touch a day to open it.</p>
+      <DayCalendar days={report.days} targets={report.parts[report.parts.length - 1]!.targets} />
     </>
   )
 }
@@ -210,7 +222,7 @@ const MAX_OVERLAY = 14
 function OverlayReport({ report, f }: ContentProps) {
   const [filter, setFilter] = useState<DayFilter>('all')
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set())
-  const isWeekend = (day: number): boolean => (((day + 3) % 7) + 7) % 7 >= 5
+  const isWeekend = (day: number): boolean => weekdayOf(day) >= 5
   const candidates = report.days
     .filter((d) => d.metrics !== null)
     .filter((d) => filter === 'all' || isWeekend(d.day) === (filter === 'weekend'))
@@ -232,10 +244,13 @@ function OverlayReport({ report, f }: ContentProps) {
         <legend>Days in the chart, at most {MAX_OVERLAY}</legend>
         <div className="columns">
           {candidates.map((d) => (
-            <label key={d.day} className="check">
-              <input type="checkbox" checked={!left.has(d.day)} onChange={() => toggle(d.day)} />
-              <span>{formatDay(d.day)}</span>
-            </label>
+            <div key={d.day} className="check-row">
+              <label className="check">
+                <input type="checkbox" checked={!left.has(d.day)} onChange={() => toggle(d.day)} />
+                <span>{formatDay(d.day)}</span>
+              </label>
+              <a href={dayPath(d.day)}>Open<span className="visually-hidden"> {formatDay(d.day)}</span></a>
+            </div>
           ))}
         </div>
       </fieldset>
@@ -374,6 +389,6 @@ function MealsReport({ report, f }: ContentProps) {
       </Section>
     )
   }).concat(
-    <p key="note" className="small muted">Each meal is only followed until the next one, so values after several hours can come from fewer meals.</p>,
+    <p key="note" className="small muted">Each meal is only followed until the next one, so values after several hours can come from fewer meals. The curve shows the middle value of all meals at each time. Single meals peak at different times, so its peak can differ from the typical rise and time to peak.</p>,
   )
 }

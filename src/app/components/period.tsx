@@ -39,12 +39,13 @@ export function PeriodPicker() {
   const isCustom = typeof period !== 'number'
   return (
     <div className="stack no-print">
-      <div>
+      <div className="days-picker">
+        <span aria-hidden="true">Days</span>
         <Segments
-          label="Period"
+          label="Days to show"
           value={isCustom ? CUSTOM : period}
           options={[
-            ...LENGTHS.map((days) => ({ value: days, label: `${days} d`, spokenLabel: `${days} days` })),
+            ...LENGTHS.map((days) => ({ value: days, label: String(days) })),
             { value: CUSTOM, label: 'Custom' },
           ]}
           onChange={(days) => setPeriod(days === CUSTOM ? { startDay: today - 13, endDay: today } : days)}

@@ -80,8 +80,6 @@ export function Checkbox({ checked, onChange, children }: CheckboxProps) {
 export interface Option<T> {
   readonly value: T
   readonly label: string
-  /** Read aloud instead of a shortened label. */
-  readonly spokenLabel?: string
 }
 
 interface SegmentsProps<T> {
@@ -96,7 +94,7 @@ export function Segments<T extends string | number>({ label, options, value, onC
   return (
     <div className="segments" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" aria-label={o.spokenLabel} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}

@@ -4,6 +4,8 @@ import { describe, expect, test } from 'vitest'
 import { runInsights } from '../../analysis/engine'
 import { FIRST_DAY, glucose, input } from '../../analysis/testing/builder'
 import type { Insight, RuleId } from '../../analysis/types'
+import type { Connection } from '../../data/db'
+import { statusText } from './connections'
 import {
   createFormatter,
   formatAge,
@@ -17,7 +19,7 @@ import {
   signed,
   toMgdl,
 } from './format'
-import { CAVEATS, factorText, insightText, outcomeText, revealsContext, RULE_NAMES, TOPICS } from './insights'
+import { CAVEATS, factorText, insightText, missingTypes, outcomeText, revealsContext, RULE_NAMES, TOPICS } from './insights'
 
 const mmol = createFormatter('mmol')
 const mgdl = createFormatter('mgdl')
@@ -160,7 +162,34 @@ describe('insight wording', () => {
   })
 })
 
+describe('connection status', () => {
+  const connection: Connection = {
+    id: 'a', connectorId: 'nightscout', name: 'A', url: '', importDays: 90, isPaused: false, isDraft: false,
+    savesToken: false, createdAt: 0, lastSuccess: 0, lastFailure: null, skipped: 0,
+  }
+  const HOUR = 3_600_000
+
+  test('always says when data last arrived', () => {
+    expect(statusText(connection, 3 * HOUR)).toBe('Synced 3 hours ago')
+    expect(statusText({ ...connection, isPaused: true }, 3 * HOUR)).toBe('Paused, last synced 3 hours ago')
+    expect(statusText({ ...connection, lastFailure: 'server' }, 3 * HOUR))
+      .toBe('The site reported an error. Last synced 3 hours ago')
+    expect(statusText({ ...connection, lastFailure: 'server', lastSuccess: null }, 0))
+      .toBe('The site reported an error. Not synced yet')
+    expect(statusText({ ...connection, connectorId: 'file' }, 3 * HOUR)).toBe('Imported 3 hours ago')
+  })
+})
+
 describe('checks without a result', () => {
+  test('names the kinds of data that are missing, once each', () => {
+    const { results } = runInsights(input(14, { loopStatus: [], carbs: [], profiles: [] }))
+    const types = missingTypes(results)
+    expect(types).toContain('carbs')
+    expect(types).toContain('profiles')
+    expect(types).not.toContain('glucose')
+    expect(new Set(types).size).toBe(types.length)
+  })
+
   test('separates missing data from no pattern', () => {
     const report = runInsights(input(14, { glucose: glucose(14, () => 110), profiles: [], loopStatus: [] }))
     const text = Object.fromEntries(report.results.map((r) => [r.ruleId, outcomeText(r.outcome)]))

@@ -262,7 +262,7 @@ async function runTest(
     return report()
   }
 
-  const canRead = COLLECTIONS.every((id) => permissions[id]?.includes('r'))
+  const canRead = [...COLLECTIONS, 'profile'].every((id) => permissions[id]?.includes('r'))
   add('permissions', canRead ? 'ok' : 'failed')
   if (!canRead) return report()
   const canWrite = Object.values(permissions).some((p) => /[cud]/.test(p))
@@ -280,6 +280,11 @@ async function runTest(
     } catch {
       add(check, 'failed')
     }
+  }
+  try {
+    add('profile', (await client.profileStore()).length === 0 ? 'warning' : 'ok')
+  } catch {
+    add('profile', 'failed')
   }
   return report()
 }

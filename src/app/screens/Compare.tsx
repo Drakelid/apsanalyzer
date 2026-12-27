@@ -5,6 +5,7 @@ import { AgpChart } from '../charts/AgpChart'
 import { PeriodFields } from '../components/period'
 import { LoadFailed, Loading, Notice, Screen, Section } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
+import { PREGNANCY_MODE } from '../state/config'
 import { useFormatter } from '../state/database'
 import { todayHere } from '../state/today'
 import { formatDay, formatPercent, formatPeriod, plural, signed, type Formatter } from '../text/format'
@@ -69,7 +70,7 @@ function CompareResult({ before, after, f }: CompareResultProps) {
   if (state.status === 'failed') return <LoadFailed />
   const { comparison } = state.data
   if (comparison.kind === 'differentTargets') {
-    return <Notice kind="note"><p>Your targets changed between or within these periods, so their percentages cannot be compared.</p></Notice>
+    return <Notice kind="note"><p>Your targets changed between or within these periods{PREGNANCY_MODE && ', for example when pregnancy began'}, so their percentages cannot be compared.</p></Notice>
   }
   if (comparison.kind === 'notEnoughData') {
     return <Notice kind="note"><p>Each period needs at least 3 days with 70% sensor coverage.</p></Notice>

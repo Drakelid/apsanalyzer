@@ -2,7 +2,7 @@ import type { AnalysisReport } from '../../analysis/reports'
 import { createClock, dayToIso } from '../../analysis/time'
 import type { Evidence, Insight } from '../../analysis/types'
 import { AgpChart } from '../charts/AgpChart'
-import { DayTile } from '../charts/SmallCharts'
+import { DayTile } from '../charts/DayTiles'
 import { CONFIDENCE } from '../components/insights'
 import { usePeriod } from '../components/period'
 import { LoadFailed, Loading, Notice, Screen, Section } from '../components/ui'
@@ -63,6 +63,15 @@ function InsightDetail({ insight, report, minuteOf, f }: InsightDetailProps) {
       {agp !== undefined && from !== null && to !== null && agp.agp.status !== 'tooLittle' && (
         <Section title="At this time of day">
           <AgpChart agp={agp.agp} targets={agp.targets} f={f} highlight={[[from, to]]} />
+        </Section>
+      )}
+      {insight.ruleId === 'M1' && insight.params.alreadyLonger !== true && (
+        <Section title="Follow meals for longer?">
+          <p>
+            If your food is often absorbed slowly, the app can follow each meal for longer and turn off the
+            checks that assume normal absorption. Nothing changes until you choose it.
+          </p>
+          <p><a className="button" href={pathTo('context')}>Choose in Health context</a></p>
         </Section>
       )}
       {insight.factors.length > 0 && (

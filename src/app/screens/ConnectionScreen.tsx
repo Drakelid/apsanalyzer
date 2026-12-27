@@ -68,6 +68,7 @@ function ExistingConnection({ connection }: { readonly connection: Connection })
       )}
       {connection.connectorId === 'nightscout' && <NightscoutForm connection={connection} />}
       {connection.connectorId === 'file' && <p><a href="#/connections/file">Import another file</a></p>}
+      <Section title="Name"><RenameForm connection={connection} /></Section>
       <Section title="Remove">
         {connection.connectorId === 'nightscout' && (
           <div className="stack">
@@ -91,6 +92,22 @@ function ExistingConnection({ connection }: { readonly connection: Connection })
   )
 }
 
+const MAX_NAME = 60
+
+/** A name says nothing about the source, so it can be changed without a new test. */
+function RenameForm({ connection }: { readonly connection: Connection }) {
+  const [name, setName] = useState(connection.name)
+  const trimmed = name.trim()
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void db.connections.update(connection.id, { name: trimmed }) }}>
+      <Field label="Name of this connection">
+        {(ids) => <input {...ids} type="text" maxLength={MAX_NAME} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
+      </Field>
+      <div><button type="submit" disabled={trimmed === '' || trimmed === connection.name}>Save name</button></div>
+    </form>
+  )
+}
+
 const IMPORT_OPTIONS = [30, 90, 180, 365].map((days) => ({ value: String(days), label: `${days} days` }))
 
 interface NightscoutFormProps {
@@ -98,7 +115,7 @@ interface NightscoutFormProps {
 }
 
 function NightscoutForm({ connection }: NightscoutFormProps) {
-  const [name, setName] = useState(connection?.name ?? 'Nightscout')
+  const [name, setName] = useState('Nightscout')
   const [url, setUrl] = useState(connection?.url ?? '')
   const [token, setToken] = useState('')
   const [savesToken, setSavesToken] = useState(connection?.savesToken ?? true)
@@ -116,7 +133,7 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
 
   const draft = (isDraft: boolean): ConnectionDraft => ({
     connectorId: 'nightscout',
-    name: name.trim() || 'Nightscout',
+    name: connection?.name ?? (name.trim() || 'Nightscout'),
     url, token, savesToken, isDraft,
     importDays: Number(importDays),
   })
@@ -145,7 +162,7 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
     }
   }
 
-  const testAndSave = async (): Promise<void> => {
+  const runTest = async (): Promise<void> => {
     setReport(null)
     if (normalizeUrl(url) === null) {
       setError('Enter the full address of your site. It must start with https://.')
@@ -163,11 +180,10 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
     }
     const result = await getConnector('nightscout').test({ url: normalizeUrl(url) ?? '', token: used }, Date.now())
     setReport(result)
-    if (result.passed && result.checks.every((c) => c.result === 'ok')) await save(false)
   }
 
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(testAndSave) }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void attempt(runTest) }}>
       <Field label="Address of your Nightscout site" hint="For example https://my-site.example.com">
         {(ids) => <input {...ids} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" disabled={isBusy} value={url} onChange={(e) => change(setUrl)(e.target.value)} />}
       </Field>
@@ -183,23 +199,20 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
         Remember the token in this browser. It is encrypted, but anyone who can use your unlocked phone
         can open this app. If you turn this off, you enter it each time the app starts.
       </Checkbox>
-      <details>
-        <summary>More options</summary>
-        <div className="stack">
-          <Field label="Name">
-            {(ids) => <input {...ids} type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}
-          </Field>
-          <Select label="History to import" value={importDays} options={IMPORT_OPTIONS} onChange={setImportDays} />
-        </div>
-      </details>
-      <div><button type="submit" className="primary" disabled={isBusy}>{isBusy ? 'Testing…' : 'Test and save'}</button></div>
+      <Select label="History to import" value={importDays} options={IMPORT_OPTIONS} onChange={setImportDays} />
+      {connection === null && (
+        <Field label="Name of this connection">
+          {(ids) => <input {...ids} type="text" maxLength={MAX_NAME} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+      )}
+      <div><button type="submit" className="primary" disabled={isBusy}>{isBusy ? 'Testing…' : 'Test the connection'}</button></div>
       {error !== null && <Notice kind="alert" live><p>{error}</p></Notice>}
       {report !== null && (
         <>
           <TestResult report={report} />
           <div className="row">
             {report.passed
-              ? <button type="button" className="primary" disabled={isBusy} onClick={() => void attempt(() => save(false))}>Save anyway</button>
+              ? <button type="button" className="primary" disabled={isBusy} onClick={() => void attempt(() => save(false))}>Save and sync</button>
               : <button type="button" disabled={isBusy} onClick={() => void attempt(() => save(true))}>Save without syncing</button>}
           </div>
         </>

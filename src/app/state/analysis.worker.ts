@@ -33,7 +33,8 @@ async function answer({ request, now }: WorkerRequest): Promise<AnalysisReply> {
     pregnancyMode: PREGNANCY_MODE,
   })
   const { input, hasData, sources } = loaded
-  const today = createClock(input.offsets).dayOf(now)
+  const clock = createClock(input.offsets)
+  const today = clock.dayOf(now)
   const base = { offsets: input.offsets, today, hasData, sources }
   switch (request.kind) {
     case 'report':
@@ -41,6 +42,7 @@ async function answer({ request, now }: WorkerRequest): Promise<AnalysisReply> {
         ...base,
         kind: 'report',
         report: analyze(input),
+        newestGlucose: input.glucose.findLast((g) => clock.dayOf(g.time) <= input.period.endDay)?.time ?? null,
         hasOtherConcentration: loaded.hasOtherConcentration,
       }
     case 'day':

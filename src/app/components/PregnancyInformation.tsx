@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import type { InsightReport } from '../../analysis/engine'
 import { changePreferences, db, usePreferences } from '../state/database'
 import { Notice } from './ui'
 
@@ -14,7 +15,7 @@ export function PregnancyInformation({ week }: PregnancyInformationProps) {
   return (
     <Notice kind="alert">
       <h2>Pregnancy{week !== null && `, week ${week}`}</h2>
-      <p><strong>This app does not monitor you.</strong> Nothing is checked while it is closed. No message does not mean that all is well.</p>
+      <p><strong>This app does not monitor you.</strong> Nothing is checked while it is closed, so open it every day. No message does not mean that all is well.</p>
       <p>
         Ketones can become dangerous faster in pregnancy, and at lower glucose than usual. Follow the plan you
         have from your care team for when to test and what to do.
@@ -25,6 +26,25 @@ export function PregnancyInformation({ week }: PregnancyInformationProps) {
         also be discussed with them the same day.
       </p>
       <p className="small muted">Draft text that has not yet been reviewed by a clinician.</p>
+    </Notice>
+  )
+}
+
+interface InsulinCheckNoticeProps {
+  readonly report: InsightReport
+}
+
+/** DRAFT, awaiting clinical review. A check that cannot be made must not look like good news. */
+export function InsulinCheckNotice({ report }: InsulinCheckNoticeProps) {
+  const check = report.results.find((r) => r.ruleId === 'N1')
+  if (check?.outcome.kind !== 'notEnoughData') return null
+  return (
+    <Notice kind="alert">
+      <p>
+        <strong>The check for falling insulin needs cannot be made now.</strong> It needs complete insulin
+        records for the last three days and for a week or more before them. This does not mean that all is well.
+      </p>
+      <p><a href="#/connections">Check your connections</a></p>
     </Notice>
   )
 }

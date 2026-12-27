@@ -139,8 +139,7 @@ export function insightText(insight: Insight, f: Formatter): InsightText {
         finding:
           `${num(p, 'count')} of ${num(p, 'meals')} meals peaked late or rose a second time. ` +
           `The typical peak came ${formatDuration(num(p, 'peakAfterMin'))} after eating. ` +
-          'Slow absorption is one possible explanation.' +
-          (p.alreadyLonger === true ? '' : ' You can choose a longer meal window in Health context.'),
+          'Slow absorption is one possible explanation.',
       }
     case 'M2':
       return {
@@ -239,6 +238,8 @@ const FACTOR_TEXT: Readonly<Record<Factor['id'], string>> = {
   tempTarget: 'a temporary target was active',
   exercise: 'exercise was recorded in the 12 hours before',
   afterMeal: 'a meal was still being absorbed',
+  carbsGone:
+    'the loop had stopped counting carbs on board while glucose was still going up, so its carb count may have been too low',
 }
 
 export function factorText({ id, count, total }: Factor): string {
@@ -295,6 +296,12 @@ export const RULE_NAMES: Readonly<Record<Insight['ruleId'], string>> = {
   O1: 'Loop uptime',
   E1: 'Lows after exercise',
   P1: 'Improvement',
+}
+
+/** The kinds of data whose absence kept a check from being made. */
+export function missingTypes(results: readonly { readonly outcome: RuleOutcome }[]): readonly DataType[] {
+  const reasons = new Set<string>(results.flatMap(({ outcome }) => (outcome.kind === 'notEnoughData' ? [outcome.reason] : [])))
+  return (Object.keys(DATA_TYPES) as DataType[]).filter((type) => reasons.has(type))
 }
 
 /** Says why a check gave no insight, so that missing data never looks like good news. */

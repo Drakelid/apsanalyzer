@@ -2,6 +2,23 @@ import { MIN_COVERAGE, RELIABLE_DAYS, type Metrics } from '../../analysis/metric
 import { formatPercent, plural, signed, type Formatter } from '../text/format'
 import { Notice } from './ui'
 
+interface RangeChangeProps {
+  readonly metrics: Metrics
+  readonly previous: Metrics | null
+}
+
+/** The change in time in range from the period of equal length before. */
+export function RangeChange({ metrics, previous }: RangeChangeProps) {
+  if (previous === null) return null
+  return (
+    <p className="muted">
+      {signed(metrics.inRange - previous.inRange)} percentage points in range from the period before
+    </p>
+  )
+}
+
+type FigureKey = 'mean' | 'below' | 'above' | 'cv' | 'sd' | 'gmi' | 'gri' | 'tight'
+
 interface StatListProps {
   readonly metrics: Metrics
   readonly previous: Metrics | null
@@ -9,25 +26,28 @@ interface StatListProps {
 }
 
 export function StatList({ metrics: m, previous, f }: StatListProps) {
-  const change = (key: 'below' | 'above' | 'cv'): string | null =>
-    previous === null ? null : `${signed(m[key] - previous[key], 1)} points from the period before`
-  const items: readonly { readonly name: string; readonly value: string; readonly note: string | null }[] = [
-    { name: 'Mean glucose', value: f.glucose(m.mean), note: previous === null ? null : `${f.change(m.mean - previous.mean)} from the period before` },
-    { name: 'Below range', value: formatPercent(m.below), note: change('below') },
-    { name: 'Above range', value: formatPercent(m.above), note: change('above') },
-    { name: 'Variation (CV)', value: `${m.cv.toFixed(0)}%`, note: '36% or less is considered stable' },
-    { name: 'Standard deviation', value: f.glucose(m.sd), note: null },
-    ...(m.gmi === null ? [] : [{ name: 'GMI', value: `${m.gmi.toFixed(1)}%`, note: 'Estimated from glucose, not a lab HbA1c' }]),
-    ...(m.gri === null ? [] : [{ name: 'Glycemia Risk Index', value: m.gri.toFixed(0), note: 'From 0 to 100, lower is better' }]),
-    { name: 'Tight range', value: formatPercent(m.tight), note: `${f.value(70)}–${f.glucose(140)}` },
-    { name: 'Sensor coverage', value: formatPercent(m.coverage * 100), note: plural(m.days, 'day') },
+  const points = (difference: number): string => `${signed(difference, 1)} points`
+  const change = (key: FigureKey, show: (difference: number) => string): readonly string[] => {
+    const [now, before] = [m[key], previous?.[key] ?? null]
+    return now === null || before === null ? [] : [`${show(now - before)} from the period before`]
+  }
+  const items: readonly { readonly name: string; readonly value: string; readonly notes: readonly string[] }[] = [
+    { name: 'Mean glucose', value: f.glucose(m.mean), notes: change('mean', f.change) },
+    { name: 'Below range', value: formatPercent(m.below), notes: change('below', points) },
+    { name: 'Above range', value: formatPercent(m.above), notes: change('above', points) },
+    { name: 'Variation (CV)', value: `${m.cv.toFixed(0)}%`, notes: ['36% or less is considered stable', ...change('cv', points)] },
+    { name: 'Standard deviation', value: f.glucose(m.sd), notes: change('sd', f.change) },
+    ...(m.gmi === null ? [] : [{ name: 'GMI', value: `${m.gmi.toFixed(1)}%`, notes: ['Estimated from glucose, not a lab HbA1c', ...change('gmi', points)] }]),
+    ...(m.gri === null ? [] : [{ name: 'Glycemia Risk Index', value: m.gri.toFixed(0), notes: ['From 0 to 100, lower is better', ...change('gri', points)] }]),
+    { name: 'Tight range', value: formatPercent(m.tight), notes: [`${f.value(70)}–${f.glucose(140)}`, ...change('tight', points)] },
+    { name: 'Sensor coverage', value: formatPercent(m.coverage * 100), notes: [plural(m.days, 'day')] },
   ]
   return (
     <dl className="stats">
       {items.map((i) => (
         <div key={i.name}>
           <dt>{i.name}</dt>
-          <dd>{i.value}{i.note !== null && <span className="note">{i.note}</span>}</dd>
+          <dd>{i.value}{i.notes.map((note) => <span key={note} className="note">{note}</span>)}</dd>
         </div>
       ))}
     </dl>

@@ -296,7 +296,7 @@ describe('connection test', () => {
     expect(passed).toBe(true)
     expect(checks).toEqual({
       address: 'ok', reachable: 'ok', version: 'ok', token: 'ok', permissions: 'ok',
-      glucose: 'ok', treatments: 'warning', loop: 'warning',
+      glucose: 'ok', treatments: 'warning', loop: 'warning', profile: 'warning',
     })
   })
 
@@ -308,6 +308,8 @@ describe('connection test', () => {
     expect((await resultsOf(createMockNightscout(), { token: 'wrong' })).checks).toMatchObject({ token: 'failed' })
     const few = createMockNightscout({}, { permissions: { entries: 'r' } })
     expect(await resultsOf(few)).toMatchObject({ passed: false, checks: { permissions: 'failed' } })
+    const noProfile = createMockNightscout({}, { permissions: { entries: 'r', treatments: 'r', devicestatus: 'r' } })
+    expect(await resultsOf(noProfile)).toMatchObject({ passed: false, checks: { permissions: 'failed' } })
   })
 
   test('warns about an old version and a token that can write', async () => {

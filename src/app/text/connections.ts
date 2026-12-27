@@ -1,6 +1,26 @@
-import type { Check, CheckId } from '../../data/connectors/types'
+import type { Check, CheckId, ConnectorId } from '../../data/connectors/types'
 import type { Connection } from '../../data/db'
 import { formatAge } from './format'
+
+interface SourceText {
+  readonly name: string
+  readonly gives: string
+  readonly needs: string
+}
+
+export const SOURCES: Readonly<Record<ConnectorId, SourceText>> = {
+  nightscout: {
+    name: 'Nightscout',
+    gives: 'gives',
+    needs: 'You need the address of your site and an access token that can only read. New data is fetched while the app is open.',
+  },
+  file: {
+    name: 'File',
+    gives: 'can give',
+    needs: 'You need a CSV or JSON export, for example from Dexcom Clarity, LibreView or Tidepool. Newer data needs a new file.',
+  },
+  demo: { name: 'Demo data', gives: 'shows made-up', needs: 'You need nothing.' },
+}
 
 export const CHECK_NAMES: Readonly<Record<CheckId, string>> = {
   address: 'Address',
@@ -12,6 +32,7 @@ export const CHECK_NAMES: Readonly<Record<CheckId, string>> = {
   glucose: 'Glucose data',
   treatments: 'Insulin and carb data',
   loop: 'Loop data',
+  profile: 'Profile',
 }
 
 export const RESULT_NAMES: Readonly<Record<Check['result'], string>> = {
@@ -32,6 +53,7 @@ export const CHECK_ADVICE: Readonly<Record<CheckId, string>> = {
   glucose: 'No recent glucose was found. Check that your sensor app or AAPS uploads to Nightscout.',
   treatments: 'No recent boluses or carbs were found. Check that upload of treatments is on in AAPS.',
   loop: 'No recent loop data was found. Insulin and glucose reports still work, but some checks need it.',
+  profile: 'No profile was found. Basal reports need one. Check that AAPS uploads your profile to Nightscout.',
 }
 
 const FAILURES: Readonly<Record<NonNullable<Connection['lastFailure']>, string>> = {
@@ -55,10 +77,13 @@ export function checkDetail({ detail, result }: Check, now: number): string | nu
 
 export function statusText(connection: Connection, now: number): string {
   if (connection.isDraft) return 'Not tested yet, so nothing is synced'
-  if (connection.lastFailure !== null) return FAILURES[connection.lastFailure]
-  if (connection.connectorId === 'file') {
-    return connection.lastSuccess === null ? 'Nothing imported' : `Imported ${formatAge(connection.lastSuccess, now)}`
+  const last = connection.lastSuccess === null ? null : formatAge(connection.lastSuccess, now)
+  if (connection.lastFailure !== null) {
+    return `${FAILURES[connection.lastFailure]}. ${last === null ? 'Not synced yet' : `Last synced ${last}`}`
   }
-  if (connection.isPaused) return 'Paused'
-  return connection.lastSuccess === null ? 'Not synced yet' : `Synced ${formatAge(connection.lastSuccess, now)}`
+  if (connection.connectorId === 'file') {
+    return last === null ? 'Nothing imported' : `Imported ${last}`
+  }
+  if (connection.isPaused) return last === null ? 'Paused' : `Paused, last synced ${last}`
+  return last === null ? 'Not synced yet' : `Synced ${last}`
 }
