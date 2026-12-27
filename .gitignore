@@ -1,0 +1,41 @@
+# Gradle and Android build output
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.hprof
+
+# Kotlin
+.kotlin/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Signing keys and secrets
+*.jks
+*.keystore
+keystore.properties
+secrets.properties
+.env
+.env.*
+
+# Real health data must never be committed. Test fixtures are synthetic.
+/private-data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Local agent settings
+.claude/settings.local.json
