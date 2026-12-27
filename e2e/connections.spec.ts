@@ -68,6 +68,26 @@ for (const [name, token] of [['a shared link', ''], ['a token', TOKEN]] as const
   })
 }
 
+test('lets go of a token that a shared link does not need', async ({ page, context }, info) => {
+  await serveNightscout(context, nightscoutData(Date.now(), true), true)
+  await openForm(page)
+  await fillForm(page, 'wrong-token')
+  await expect(page.getByText(/must be used without one/)).toBeVisible()
+  await page.getByRole('button', { name: 'Save without syncing' }).click()
+  await page.getByRole('link', { name: /Nightscout/ }).click()
+
+  // Leaving the field empty keeps the saved token, which is still wrong.
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await expect(page.getByText('The connection does not work yet')).toBeVisible()
+  await page.getByRole('checkbox', { name: /Remove the saved token/ }).check()
+  await expect(page.getByLabel('Access token')).toBeDisabled()
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await expect(page.getByText('The connection works, with notes')).toBeVisible()
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-removed-token.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+})
+
 test('does not store the token in readable form', async ({ page, context }) => {
   await serveNightscout(context, nightscoutData(Date.now()), true)
   await openForm(page)

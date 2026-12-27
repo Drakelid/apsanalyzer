@@ -90,11 +90,13 @@ This example uses `no-cache` for every file, which is simple and safe: the brows
 
 A guest link from T1Pal, such as `https://name-guest.t1pal.com`, opens without a token. Enter it as the address in the app, leave the token empty, and skip steps 3 and 4. For a T1Pal site that needs a token, skip step 3 only.
 
+If you already saved a token for such a link, open the connection, tick **Remove the saved token**, and test it again.
+
 T1Pal does not allow browsers to read its sites from another address. The Docker image therefore passes these requests on, under `/relay/`. The health data goes through your server, and so does the access token if there is one, but neither is stored or logged there. The relay only reads, only contacts `t1pal.com`, removes API secrets, and refuses pages of other sites. It has no sign-in and no limit on the number of requests, so someone who already has access to a T1Pal site could also read it through your server. It holds no addresses: the link is stored in the browser of the person who entered it.
 
 Anyone who has a guest link can see the data behind it. Do not publish it, and do not put it in the repository or in Coolify. If it gets out, ask its owner to replace it.
 
-With another web server than the image, copy the `/relay/` part of [deploy/Caddyfile](../deploy/Caddyfile), or T1Pal sites will not work. A proxy in front, such as Coolify's, may log addresses. Keep its access log off, which is the default in Coolify.
+With another web server than the image, copy the `/relay/` part of [deploy/Caddyfile](../deploy/Caddyfile), or T1Pal sites will not work. A proxy in front, such as Coolify's, may log addresses. Keep its access log off, which is the default in Coolify. A service that handles HTTPS for you, such as Cloudflare's proxy, can also read the data that passes through.
 
 ## 3. Allow the app in Nightscout
 

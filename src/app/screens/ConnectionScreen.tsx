@@ -163,6 +163,7 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
   const [name, setName] = useState('Nightscout')
   const [url, setUrl] = useState(connection?.url ?? '')
   const [token, setToken] = useState('')
+  const [removesToken, setRemovesToken] = useState(false)
   const [savesToken, setSavesToken] = useState(connection?.savesToken ?? true)
   const [importDays, setImportDays] = useState(String(connection?.importDays ?? DEFAULT_IMPORT_DAYS))
   const [isBusy, setIsBusy] = useState(false)
@@ -178,12 +179,14 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
   }
 
   /** The saved token is only ever sent to the site it was entered for. */
-  const keepsToken = connection !== null && connection.usesToken !== false && isSameSite(url, connection.url)
+  const hasToken = connection !== null && connection.usesToken !== false && isSameSite(url, connection.url)
+  const keepsToken = hasToken && !removesToken
 
   const draft = (isDraft: boolean): ConnectionDraft => ({
     connectorId: 'nightscout',
     name: connection?.name ?? (name.trim() || 'Nightscout'),
     url, token, savesToken, isDraft,
+    removesToken: hasToken && removesToken,
     importDays: Number(importDays),
   })
 
@@ -247,8 +250,13 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
           ? 'Leave empty for a shared link that opens without one, such as a T1Pal guest link. Otherwise, open Admin Tools in Nightscout and add a subject with the role “readable”. Copy its access token. Never enter your API_SECRET here, because it gives full control.'
           : 'Leave empty to keep the one you have. Another site needs its own token, unless it opens without one.'}
       >
-        {(ids) => <input {...ids} type="password" autoComplete="off" disabled={isBusy} value={token} onChange={(e) => change(setToken)(e.target.value)} />}
+        {(ids) => <input {...ids} type="password" autoComplete="off" disabled={isBusy || (hasToken && removesToken)} value={token} onChange={(e) => change(setToken)(e.target.value)} />}
       </Field>
+      {hasToken && (
+        <Checkbox checked={removesToken} onChange={(isChecked) => { change(setRemovesToken)(isChecked); setToken('') }}>
+          Remove the saved token. This site opens without one, such as a T1Pal guest link.
+        </Checkbox>
+      )}
       <Checkbox checked={savesToken} onChange={setSavesToken}>
         Remember the token in this browser. It is encrypted, but anyone who can use your unlocked phone
         can open this app. If you turn this off, you enter it each time the app starts.

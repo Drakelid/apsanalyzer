@@ -120,6 +120,18 @@ describe('the token of a connection', () => {
     expect(await readToken(db, connection.id)).toBeNull()
   })
 
+  test('can be removed when the site opens without one', async () => {
+    const wrong = await addConnection(db, { ...DRAFT, token: 'wrong-token' }, NOW)
+    const server = openServer()
+    expect(await sync(server, wrong)).toMatchObject({ kind: 'failed' })
+    await editConnection(db, wrong, DRAFT, 'keep')
+    expect(await readToken(db, wrong.id)).toBe('wrong-token')
+    await editConnection(db, wrong, { ...DRAFT, removesToken: true }, 'keep')
+    expect(await readToken(db, wrong.id)).toBeNull()
+    expect((await db.connections.get(wrong.id))!.usesToken).toBe(false)
+    expect(await sync(server, wrong)).toEqual({ kind: 'done' })
+  })
+
   test('is never sent to the old site by a sync that waited while the address changed', async () => {
     const server = createMockNightscout({}, { now: NOW })
     const old = await addConnection(db, { ...DRAFT, token: 'reader-old' }, NOW)

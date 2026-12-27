@@ -14,6 +14,8 @@ export interface ConnectionDraft {
   readonly name: string
   readonly url: string
   readonly token: string
+  /** Stops using the saved token, for a site that opens without one. */
+  readonly removesToken?: boolean | undefined
   readonly savesToken: boolean
   readonly importDays: number
   readonly isDraft: boolean
@@ -76,7 +78,7 @@ async function updateToken(
  */
 export type OldData = 'keep' | 'delete'
 
-/** An empty token keeps the one that is already saved, unless the connection moves to another site. */
+/** An empty token keeps the saved one, unless the connection moves to another site or the user removes it. */
 export async function editConnection(
   db: AppDatabase,
   connection: Connection,
@@ -85,9 +87,10 @@ export async function editConnection(
 ): Promise<void> {
   const url = normalizeUrl(draft.url) ?? draft.url.trim()
   // In this order, a failure halfway leaves no token behind that belongs to the other site.
-  const keepsSite = isSameSite(draft.url, connection.url)
-  if (!keepsSite) await deleteToken(db, connection.id)
-  const usesToken = draft.token.trim() !== '' || (keepsSite && connection.usesToken !== false)
+  const keepsToken =
+    isSameSite(draft.url, connection.url) && connection.usesToken !== false && draft.removesToken !== true
+  if (!keepsToken) await deleteToken(db, connection.id)
+  const usesToken = draft.token.trim() !== '' || keepsToken
   await db.transaction('rw', [db.connections, db.syncStates, ...dataTables(db)], async () => {
     if (url !== connection.url) {
       // Another address is another history, so the import starts again.
