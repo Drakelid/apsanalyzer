@@ -1,12 +1,13 @@
 # APS Analyzer
 
-A read-only Android app that analyses glucose, insulin, carb and loop data from AndroidAPS (AAPS), and explains repeating patterns in plain language.
+A read-only web app that analyses glucose, insulin, carb and loop data from AndroidAPS (AAPS), and explains repeating patterns in plain language. It runs in the phone's browser and can be added to the home screen, with no APK or app store.
 
-**Status:** specification stage. There is no app to install yet.
+**Status:** specification stage. There is no app to use yet.
 
 ## What it will do
 
-- Import history from Nightscout and analyse it on the phone.
+- Let you connect your own data sources in the app, starting with Nightscout and file import.
+- Analyse the data in the browser, without sending it to a server run by this project.
 - Show standard reports such as time in range and the ambulatory glucose profile.
 - Point out patterns, with the days and events behind each one.
 - Compare periods, such as before and after a profile change.

@@ -1,32 +1,23 @@
-# Gradle and Android build output
-.gradle/
-build/
-local.properties
-captures/
-.externalNativeBuild/
-.cxx/
-*.apk
-*.aab
-*.hprof
-
-# Kotlin
-.kotlin/
-*.class
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
 
 # IDE
 .idea/
-*.iml
 .vscode/
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Signing keys and secrets
-*.jks
-*.keystore
-keystore.properties
-secrets.properties
+# Secrets
+*.pem
+*.key
 .env
 .env.*
 

@@ -1,10 +1,10 @@
 # APS Analyzer: Project Specification
 
-Status: draft 2, reviewed and accepted by the project owner on 2026-12-27. The clinical review of pregnancy mode (section 9) is still open. "APS Analyzer" is a working name.
+Status: draft 3, 2026-12-27. Draft 2 was accepted by the project owner. Draft 3 adds user-managed connections and changes the app from an Android package (APK) to a web app, because an APK cannot be installed on the phone it is meant for. The clinical review of pregnancy mode (section 9) is still open. "APS Analyzer" is a working name.
 
 ## 1. Summary
 
-APS Analyzer is a read-only Android app for people who use AndroidAPS (AAPS). It collects their glucose, insulin, carb and loop data, finds patterns that repeat, and explains each one in plain language with the evidence behind it.
+APS Analyzer is a read-only web app for people who use AndroidAPS (AAPS). It collects their glucose, insulin, carb and loop data, finds patterns that repeat, and explains each one in plain language with the evidence behind it.
 
 AAPS already shows time in range, total daily dose and an ambulatory glucose profile (AGP). Charts alone leave the user to work out what matters. This app answers three questions:
 
@@ -12,29 +12,34 @@ AAPS already shows time in range, total daily dose and an ambulatory glucose pro
 2. **What was happening at the time?** Meals, corrections, loop activity, site age, temporary targets.
 3. **Did my last change help?** A comparison of the periods before and after a profile change.
 
+It runs in the phone's browser and can be added to the home screen. Nothing needs to be installed from an app store or an APK file.
+
 The app never controls a pump, never writes to AAPS or Nightscout, and never calculates a dose.
 
 ## 2. Goals and non-goals
 
 ### Goals for version 1
 
-- Import history from Nightscout and keep it up to date.
+- Let users connect, test and manage their own data sources in the app, without editing files or code (section 4.6).
+- Import history from those sources and keep it up to date.
 - Calculate standard CGM metrics correctly and show when there is too little data to trust them.
 - Show a short, ranked list of insights, each traceable to the exact days and events behind it.
 - Compare two periods, including before and after a profile change.
 - Export a PDF report for a clinic visit.
 - Support pregnancy, with its own targets, rules and safety messages (section 6.6).
 - Support slow food absorption, both as an ongoing condition and for single meals (section 6.7).
-- Work offline after sync, with all analysis done on the phone.
+- Work offline after sync, with all analysis done in the browser on the phone.
+- Work in current versions of Chrome on Android and Safari on iPhone, and on a computer.
 
 ### Non-goals for version 1
 
 - Real-time alarms or glucose predictions. AAPS and the CGM app own these.
 - Numeric setting recommendations, such as "change ISF to 48". See section 9.
 - Remote control, treatment entry, or any other write operation.
-- Accounts, a backend, or caregiver access to several people.
+- App accounts, a central server run by the project, or caregiver access to several people. An optional server run by the user is planned after pregnancy mode (section 4.7).
 - Diagnosis. The app does not detect pregnancy, gastroparesis or any other condition.
-- iOS.
+- An APK or any other native app.
+- Background monitoring. The app only syncs and analyses reliably while it is open.
 
 ## 3. Users
 
@@ -53,18 +58,25 @@ The app never controls a pump, never writes to AAPS or Nightscout, and never cal
 | Source | History | Contents | Decision |
 |---|---|---|---|
 | **Nightscout API v3** | Yes | Glucose, boluses, SMBs, carbs, temp basals, profiles, therapy events, loop status | **Version 1** |
-| **Health Connect** | Yes, with permission | Sleep, exercise, steps, heart rate | Version 1.1, as context |
-| **AAPS local broadcast** | No, only from install onward | Current glucose, IOB, COB, temp basal, loop suggestion | Later, for users without Nightscout |
-| **Tidepool** | Yes | Glucose and treatments | Later, if there is demand |
-| **AAPS database** | n/a | Everything | Not available to other apps |
+| **Health Connect** | Yes | Sleep, exercise, steps, heart rate | Not available to web apps |
+| **AAPS local broadcast** | No | Current glucose, IOB, COB, temp basal, loop suggestion | Not available to web apps |
+| **File import** (CSV or JSON) | Yes | Depends on the file | **Version 1** |
+| **Tidepool** | Yes | Glucose and treatments | Later, through the connector server |
+| **Dexcom** | Yes | Glucose, delayed by 3 hours outside the US | Later, through the connector server |
+| **LibreLinkUp** | Limited | Glucose. The interface is unofficial and can break | Later, through the connector server |
+| **AAPS database** | n/a | Everything | Private to AAPS |
 
-AAPS keeps its database in private storage. Its documentation says the database is not part of the settings export and recommends Nightscout or Tidepool for long-term review. Version 1 therefore requires Nightscout.
+AAPS keeps its database in private storage. Its documentation says the database is not part of the settings export and recommends Nightscout or Tidepool for long-term review. Nightscout is therefore the main source, and the only one in version 1 that supports every insight. AAPS uploads its glucose data to Nightscout too, so most AAPS users need only this one connection.
 
 ### 4.2 Nightscout connection
 
 - The user enters a site URL and an access token with the `readable` role. The app warns if the token has more rights than it needs, and never asks for `API_SECRET`.
 - `GET /api/v2/authorization/request/{token}` returns a short-lived JWT, sent as `Authorization: Bearer`. Renew it before its `exp` time.
-- HTTPS is required.
+- HTTPS is required, both for the app and for Nightscout.
+- **Browser access (CORS).** The browser blocks requests from the app to Nightscout unless Nightscout allows them. Nightscout has a `cors` feature for this, with `CORS_ALLOW_ORIGIN` listing the allowed sites. Its documents disagree on whether this is on by default, so the connection test must check it.
+- Recommend setting `CORS_ALLOW_ORIGIN` to the app's own address rather than `*`.
+- A browser does not tell the app why a request was blocked. If the test fails, list the likely causes: wrong address, Nightscout not running, or CORS not enabled, with steps for each.
+- If CORS cannot be enabled, the app can be served from the same address as Nightscout through a reverse proxy.
 - Supported version: Nightscout 15.0.9 or later, the minimum that AAPS documents for version 4.0.2 and later.
 
 ### 4.3 Sync
@@ -84,7 +96,9 @@ AAPS keeps its database in private storage. Its documentation says the database 
 **Limits and scheduling**
 
 - The server refuses requests above `API3_MAX_LIMIT` with a `400`. The default is 1000, but a site owner can lower it, so reduce the page size and retry on that error.
-- Sync runs on app open, on pull to refresh, and in the background about every 6 hours.
+- Sync runs when the app is opened, when it returns to the foreground, and on request.
+- Do not depend on background sync. Safari on iPhone does not support it, and Chrome on Android decides itself when it runs.
+- The first import needs the app to stay open. Show progress and resume if it is interrupted.
 
 ### 4.4 AAPS data details that affect results
 
@@ -98,9 +112,77 @@ AAPS keeps its database in private storage. Its documentation says the database 
 | Records carry `utcOffset` | Use it for local time of day, so travel and daylight saving changes do not shift patterns |
 | Two uploaders can send the same glucose reading | Keep one source per time slot and let the user choose the preferred one |
 
-### 4.5 Health Connect (version 1.1)
+### 4.5 Exercise and sleep (version 1.1)
 
-Request only the types in use. Reading data more than 30 days before the first permission grant needs `READ_HEALTH_DATA_HISTORY`, and background reads need a separate permission. Check feature availability first and keep the app fully usable if permission is denied.
+A web app cannot read Health Connect. Use exercise events already in Nightscout, and let the user add simple dated tags for exercise and poor sleep.
+
+### 4.6 Connections
+
+The **Connections** screen is where users set up everything the app reads from. Nothing about a user's sources is built into the app.
+
+**Adding a connection**
+
+1. Choose a source from a list. Each entry says what data it gives and what the user needs to have ready.
+2. Fill in the fields for that source, for example address and token. Each field explains where to find the value.
+3. Run the test. It checks the address, access, version, permissions and available data, one line per check, and gives a next step for any failure.
+4. Choose how far back to import, see what was found, and save. A connection that fails its test can be kept as a draft but does not sync.
+
+**Managing connections**
+
+- Each connection shows its status, last successful sync, newest record, number of records and skipped records.
+- Users can rename, pause, test again, edit, sync now or remove a connection. When removing, they choose whether to keep the imported data.
+- Users can add several connections, including two Nightscout sites.
+- Saved tokens and passwords are never shown again, only replaced.
+
+**Using several sources**
+
+- For each data type (glucose, insulin, carbs, profiles, loop status) the user picks one main source. The app suggests one.
+- Other sources only fill gaps in glucose. Insulin and carbs are never merged from two sources, because a duplicated dose would make totals and insights wrong.
+- Every record keeps its source, and the day view can show it.
+
+**What the user gets**
+
+| Data available | Works | Does not work |
+|---|---|---|
+| Glucose only | Time in range, AGP, statistics, daily profiles, heatmap, L1, H1 | Insulin, meals and settings insights |
+| Glucose, insulin and carbs | Also meals, total daily dose, L2, L3, H2–H4, M1, M2 | Loop insights (B1, O1) |
+| Full AAPS data through Nightscout | Everything | None |
+
+Reports and insights without enough data say which data type is missing and link to Connections.
+
+**File import**
+
+- Read CSV or JSON from the phone. Show a preview, let the user confirm columns, unit, date format and time zone, then import.
+- Importing the same file twice must not create duplicates.
+- Start with exports from Nightscout, Tidepool, Dexcom Clarity and LibreView. The formats have not been checked yet, so collect anonymised samples before building each one.
+
+**Connector design**
+
+Each source is a connector with the same interface. Adding one must not require changes to analysis or to other connectors.
+
+```ts
+interface Connector {
+  readonly id: string
+  readonly fields: readonly ConnectionField[]   // drives the setup form
+  readonly provides: readonly DataType[]
+  readonly needsServer: boolean
+  test(settings: ConnectionSettings): Promise<TestReport>
+  fetchChanges(settings: ConnectionSettings, cursor: SyncCursor): AsyncIterable<RecordBatch>
+}
+```
+
+Connectors have no method for writing data.
+
+### 4.7 Optional connector server (after pregnancy mode)
+
+Some sources cannot safely be called from a browser, because they need a secret key, block browser requests, or both. For these, the user can run a small server themselves, as a Docker container. The app works without it.
+
+- The user enters the server's address in Connections. The extra sources then appear in the list.
+- It signs in to Tidepool, Dexcom or LibreLinkUp and passes the data to the app. It stores credentials encrypted and does not store health data.
+- It requires sign-in and HTTPS, only answers requests from the app's own address, and only contacts a fixed list of services. It must not work as an open proxy.
+- It is read-only towards every service.
+- Before building each connector, check the service's terms and access rules. Dexcom and Tidepool may require registration or approval. LibreLinkUp has no official interface, so mark it "unofficial, may stop working".
+- Background sync and notifications could be added here later. That would mean storing health data on the server, so it needs its own privacy decision.
 
 ## 5. Metrics
 
@@ -225,7 +307,7 @@ Insulin needs often fall in the first trimester, rise strongly from around week 
 **Turning it on and off**
 
 - Only the user turns it on. The app never infers or suggests pregnancy from data.
-- The user enters a start date and, optionally, a due date and diabetes type. These stay on the phone.
+- The user enters a start date and, optionally, a due date and diabetes type. These stay in the browser on the phone.
 - It can be ended at any time without giving a reason. The wording is neutral, with no congratulations or follow-up questions, because a pregnancy may end in loss.
 - If a birth is recorded, an "after birth" phase starts. Otherwise the previous target profile returns.
 
@@ -247,8 +329,8 @@ Insulin needs often fall in the first trimester, rise strongly from around week 
 - **Data check:** require complete insulin records for those days. If records are missing, say that the trend cannot be assessed. Never treat missing uploads as a fall in insulin.
 - **From week 20, or if the week is unknown:** "Your insulin use has dropped. Contact your pregnancy care team today, even if you feel well." A marked fall late in pregnancy needs prompt medical assessment.
 - **Before week 20:** say that needs often fall early in pregnancy, that the risk of lows is higher, and that the care team should know.
-- **Display:** pinned at the top of the overview until acknowledged. A notification is offered when pregnancy mode is turned on. Its lock screen text only says "Open APS Analyzer".
-- **Limit:** pregnancy mode states clearly that this is not monitoring, and that no message does not mean that all is well.
+- **Display:** pinned at the top of the overview until acknowledged. There is no notification, because the app cannot check data while it is closed. Pregnancy mode asks the user to open the app daily and says so plainly.
+- **Limit:** pregnancy mode states clearly that this is not monitoring, that nothing is checked while the app is closed, and that no message does not mean that all is well.
 
 **After birth**
 
@@ -289,20 +371,23 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 
 | Screen | Contents |
 |---|---|
-| **Onboarding** | What the app does and does not do, unit, targets, Nightscout connection test, import progress. A demo mode with synthetic data needs no account |
+| **Onboarding** | What the app does and does not do, unit, targets, first connection, import progress. A demo mode with synthetic data needs no account |
+| **Connections** | Add, test and manage data sources, choose the main source per data type. See section 4.6 |
 | **Overview** | TIR bar, key metrics with change from the previous period, data quality, top insights |
 | **Insight detail** | Finding, evidence chart, list of matching days or meals, limitations, dismiss, "not useful" feedback stored locally |
 | **Day view** | Glucose, IOB, COB, basal delivered against scheduled, boluses, SMBs, carbs, events |
 | **Reports** | Time in range, AGP, daily profiles, heatmap, calendar, trends, lows and highs, insulin, meals. See section 7.1 |
 | **Compare** | Two periods side by side. Profile changes are offered as ready-made split points |
 | **Health context** | Pregnancy mode, slow absorption, other dated periods such as illness, and tags for single meals |
-| **Settings** | Source, sync status, unit, targets, meal periods, notifications, export, delete all data |
+| **Settings** | Unit, targets, meal periods, backup and restore, export, delete all data |
 
 - Periods are 7, 14, 30 and 90 days, or custom. The default is 14.
-- The only notifications are an optional weekly summary and, in pregnancy mode, an optional N1 notice. Lock screen text contains no health information and never mentions pregnancy.
-- Support TalkBack, large text and dark mode. Never use colour alone to show a glucose range. Every chart has a text summary.
+- There are no notifications in version 1. A weekly summary is shown the first time the app is opened each week.
+- The app name, icon and browser tab title contain no health information and never mention pregnancy.
+- Design for phones first, from 360 px wide, and also support computers.
+- Support screen readers (TalkBack and VoiceOver), large text and dark mode, and meet WCAG 2.2 level AA. Never use colour alone to show a glucose range. Every chart has a text summary.
 - English first, with all text in resource files for translation.
-- The PDF has one summary page (metrics, AGP, data quality), then insights and daily graphs. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used.
+- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (metrics, AGP, data quality), then insights and daily graphs. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used.
 
 ### 7.1 Standard reports
 
@@ -350,67 +435,83 @@ All reports share one period selector, use the active target profile, show data 
 
 ### 8.1 Stack
 
-Kotlin, Jetpack Compose with Material 3, coroutines and Flow, Room, WorkManager, Hilt, and Ktor client with kotlinx.serialization. Proposed minimum is Android 12 (API 31). Confirm it against the AAPS 4 minimum, and pick library versions at project setup.
+A static progressive web app (PWA) in TypeScript, built with React and Vite. It uses IndexedDB for storage, a service worker for offline use, and a web worker for analysis. Version 1 has no backend: the web host only delivers the app's files and never receives health data. Pick library versions at project setup.
 
-### 8.2 Modules
+### 8.2 Structure
 
 ```
-:analysis   Pure Kotlin, no Android dependencies. Domain models, metrics, event detection, insight rules
-:data       Nightscout client, Room database, sync, mapping to domain models
-:app        Compose UI, view models, background work, PDF export
+src/analysis   Pure TypeScript, no browser APIs. Domain types, metrics, event detection, insight rules
+src/data       Connectors, IndexedDB, sync, mapping to domain types
+src/app        React screens, charts, print layout, service worker
 ```
 
-Data flow: Nightscout, raw DTO, validation, Room, immutable domain models, `:analysis`, view models, UI.
+A lint rule stops `src/analysis` from importing the other two.
 
-`:analysis` takes a complete input object and returns a result, with no clock, network or database access. This makes every insight reproducible in a unit test.
+Data flow: connector, schema validation, IndexedDB, immutable domain types, `src/analysis` in a web worker, UI.
 
-```kotlin
-data class AnalysisInput(
-    val period: Period,
-    val glucose: List<GlucoseReading>,
-    val boluses: List<Bolus>,            // type: MANUAL, SMB, PRIMING
-    val carbs: List<CarbEntry>,
-    val basal: List<BasalSegment>,       // delivered and scheduled rate
-    val profiles: List<ProfileSegment>,
-    val loopModes: List<LoopModeSegment>,
-    val events: List<TherapyEvent>,
-    val targets: List<TargetSegment>,    // dated, so each day uses its own targets
-    val context: List<HealthContext>,    // pregnancy, after birth, slow absorption, illness
-    val mealTags: List<MealTag>,         // slow meal, nausea or vomiting
-)
+`src/analysis` takes a complete input object and returns a result, with no clock, network or database access. This makes every insight reproducible in a unit test.
+
+```ts
+interface AnalysisInput {
+  readonly period: Period
+  readonly glucose: readonly GlucoseReading[]
+  readonly boluses: readonly Bolus[]          // type: manual, smb, priming
+  readonly carbs: readonly CarbEntry[]
+  readonly basal: readonly BasalSegment[]     // delivered and scheduled rate
+  readonly profiles: readonly ProfileSegment[]
+  readonly loopModes: readonly LoopModeSegment[]
+  readonly events: readonly TherapyEvent[]
+  readonly targets: readonly TargetSegment[]  // dated, so each day uses its own targets
+  readonly context: readonly HealthContext[]  // pregnancy, after birth, slow absorption, illness
+  readonly mealTags: readonly MealTag[]       // slow meal, nausea or vomiting
+}
+
+type RuleOutcome =
+  | { readonly kind: 'found'; readonly insight: Insight }
+  | { readonly kind: 'noPattern' }
+  | { readonly kind: 'notEnoughData'; readonly reason: string }
 
 interface InsightRule {
-    val id: String
-    val version: Int
-    fun evaluate(input: AnalysisInput, config: RuleConfig): RuleOutcome
-}
-
-sealed interface RuleOutcome {
-    data class Found(val insight: Insight) : RuleOutcome
-    data object NoPattern : RuleOutcome
-    data class NotEnoughData(val reason: String) : RuleOutcome
+  readonly id: string
+  readonly version: number
+  evaluate(input: AnalysisInput, config: RuleConfig): RuleOutcome
 }
 ```
 
-`NotEnoughData` is separate from `NoPattern` so the app never presents missing data as good news.
+`notEnoughData` is separate from `noPattern` so the app never presents missing data as good news.
 
 ### 8.3 Local storage
 
-Tables: `glucose`, `bolus`, `carbs`, `temp_basal`, `profile_switch`, `profile_store`, `loop_mode`, `therapy_event`, `temp_target`, `loop_status`, `sync_cursor`, `insight_state`, `target_segment`, `health_context`, `meal_tag`. The last three exist only on the phone. Index by timestamp, with a unique Nightscout `identifier`. Records that fail validation are skipped, counted and shown in sync status.
+IndexedDB stores: `connection`, `sourcePreference`, `glucose`, `bolus`, `carbs`, `tempBasal`, `profileSwitch`, `profileStore`, `loopMode`, `therapyEvent`, `tempTarget`, `loopStatus`, `syncCursor`, `insightState`, `targetSegment`, `healthContext`, `mealTag`. Index by timestamp, with a unique key made of the connection and the source's own record identifier. Records that fail validation are skipped, counted and shown in sync status.
 
-### 8.4 Performance targets
+**The browser can delete this data,** for example when storage is low, when the user clears browsing data, or after a period without use in Safari.
+
+- Ask for persistent storage with `navigator.storage.persist()`, and recommend adding the app to the home screen.
+- Data from Nightscout can be imported again. Connections, targets, health context, tags and dismissed insights exist only in the browser and cannot.
+- Offer a backup file with that local information, protected by a password, and remind the user when it is out of date. Tokens are included only if the user chooses it.
+- If the database is found empty after earlier use, explain what happened and offer restore and import.
+
+### 8.4 Hosting
+
+- Any static web host with HTTPS works, including the user's own server. The app's files contain no personal data.
+- GitHub Pages does not support private repositories on the free plan, so it needs a paid plan, a public repository or another host.
+- Use a dedicated domain or subdomain, because browser storage is shared by everything on the same address.
+- Never put a Nightscout address or token in the build or the repository.
+- When a new version is available, ask before reloading.
+
+### 8.5 Performance targets
 
 Measured on a mid-range phone:
 
 - Overview opens from local data in under 1 second.
-- Full analysis of 90 days finishes in under 5 seconds, off the main thread.
+- Full analysis of 90 days finishes in under 5 seconds, in a web worker so the screen stays responsive.
 - The database stays under 200 MB for a year of data.
 
 ## 9. Safety, privacy and regulation
 
 ### Safety rules
 
-1. The app sends no write requests to Nightscout or AAPS. The only non-data request is the token exchange. An automated test enforces this.
+1. The app sends no write requests to any connected source. The only non-data request is the token exchange. An automated test enforces this.
 2. No doses, setting values, or directions of change appear anywhere, including the PDF.
 3. Insights about lows always rank above insights about highs.
 4. The age of the latest data is always visible. The app never presents old glucose as current.
@@ -421,16 +522,17 @@ Measured on a mid-range phone:
 
 ### Privacy
 
-- Health data stays on the phone. No analytics, advertising or third-party crash reporting.
-- Encrypt the Nightscout token with an Android Keystore key. The token appears in the URL of the authorization request, so never log URLs or headers.
+- Health data goes only from the user's own sources to the browser on the phone, or through a connector server that the user runs. No analytics, advertising, crash reporting, or scripts, fonts and other files from third parties.
+- Use only a `readable` token, since anything stored in a browser can be read by someone with access to the unlocked phone or by malicious code in the page. Encrypt it with a non-exportable Web Crypto key, and offer the choice not to save it. This reduces the risk but does not remove it.
+- Set a strict Content Security Policy: scripts only from the app itself, no inline scripts. Treat all Nightscout text, such as notes, as untrusted and never insert it as HTML.
+- The token appears in the URL of the authorization request, so never log URLs or headers. The service worker must not cache Nightscout responses.
 - Pregnancy data is especially sensitive. It is never written to Nightscout, logs or file names, and it can be deleted separately from other data.
-- Turn off Android cloud backup for the database and credentials.
-- "Delete all data" removes the database, credentials and exported cache files.
-- Export happens only when the user starts it, through the Android share sheet.
+- "Delete all data" removes the database, credentials, keys and cached files.
+- Export happens only when the user starts it.
 
 ### Regulation: resolve before public release
 
-Under EU MDR Rule 11, software that provides information used for diagnostic or therapeutic decisions is generally class IIa or higher. Insights that point to insulin settings may fall within this, and a disclaimer does not by itself change the classification. The classification has not been assessed for this project. Private use carries different obligations from public distribution, so get qualified advice before publishing, and check Google Play's health app requirements.
+Under EU MDR Rule 11, software that provides information used for diagnostic or therapeutic decisions is generally class IIa or higher. Insights that point to insulin settings may fall within this, and a disclaimer does not by itself change the classification. The classification has not been assessed for this project. Private use carries different obligations from public distribution, so get qualified advice before publishing. A web app that anyone can open may count as public distribution, so restrict access while the project is private.
 
 ### Licensing
 
@@ -447,25 +549,29 @@ AAPS is licensed under AGPL-3.0. Reading its code to understand data formats is 
 | Pregnancy | Periods crossing the start, birth or end date; gradual rise gives no warning; a real 15% fall triggers N1; the same fall caused by missing uploads does not; ending the mode restores targets |
 | Slow absorption | Late peak triggers M1 but not H4; early low with late high triggers M2 and suppresses H3; a late slow dinner does not trigger B1 or B2; extended carbs stay with their meal |
 | Time | Daylight saving changes, travel, midnight boundaries, 1-minute and 5-minute CGMs |
+| Connections | Each connector against a mock server: success, wrong address, wrong token, too few permissions, CORS blocked. Two overlapping sources give no duplicate insulin, carbs or glucose. Removing a connection removes its credentials |
+| File import | Units, date formats, time zones, broken rows, the same file twice |
 | Sync | Mock server: paging, deletions, expired JWT, interruption, lower server limit, malformed documents |
 | Real-data check | Compare TIR, mean and total daily dose with AAPS Statistics and Nightscout reports for the same period, and explain every difference |
 | False positives | Run all rules on synthetic data with no built-in pattern. Fewer than 1 in 20 fourteen-day windows may produce an insight |
-| UI | Onboarding, overview, insight detail and PDF export end to end |
+| Browser | CORS blocked, offline start, storage deleted, backup and restore, app update, no write requests, no requests to third parties |
+| UI | Onboarding, overview, insight detail and PDF export end to end, in Chromium and WebKit at phone size, plus a manual check on the actual phone |
 
-Coverage: at least 90% for `:analysis` and 80% overall. Never commit real health data. Fixtures are synthetic or irreversibly anonymised.
+Coverage: at least 90% for `src/analysis` and 80% overall. Never commit real health data. Fixtures are synthetic or irreversibly anonymised.
 
 ## 11. Milestones
 
 | Milestone | Scope | Done when |
 |---|---|---|
-| **1. Data** | Project setup, Nightscout connection, import, sync, day view | 90 days import, survive interruption, and match Nightscout for five checked days, including SMB classification |
-| **2. Metrics** | All metrics, the milestone 2 reports in section 7.1, overview, data quality, demo mode, dated target profiles including pregnancy, health context | TIR is within 1 percentage point of AAPS Statistics, or the difference is explained |
+| **1. Data** | Web project setup, home screen and offline support, Connections screen, connector interface, Nightscout connector with CORS check, import, sync, day view | The app opens on the actual phone, 90 days import, survive interruption, and match Nightscout for five checked days, including SMB classification |
+| **2. Metrics** | All metrics, the milestone 2 reports in section 7.1, overview, data quality, demo mode, dated target profiles including pregnancy, health context, file import and main source per data type | TIR is within 1 percentage point of AAPS Statistics, or the difference is explained |
 | **3. Insights** | L1–L3, H1, B1, B2, M1, M2, O1, P1, absorption windows, insight detail, lows and highs report, insulin report | Tests pass, false positive limit met, and thresholds reviewed on at least 30 days of real data |
 | **4. Compare and report** | H2–H4, T1, S1, C1, meals report, compare screen, PDF, weekly summary | A real clinic report has been reviewed by a user and, if possible, a clinician |
 | **5. Pregnancy mode** | N1, pregnancy rule changes, after-birth phase. Hidden in the app until this milestone is done | Pregnancy tests pass and the clinical review in section 9 is complete |
-| **6. Version 1.1** | Health Connect context, exercise insights | App works fully with permission denied |
+| **6. Connector server** | Server from section 4.7, with one connector at a time, starting with the one users need most | Security review passed, and the app still works without the server |
+| **7. Version 1.1** | Exercise and sleep tags, exercise insights | App works fully without any tags |
 
-After version 1, consider the AAPS local broadcast, Tidepool import, and an optional natural-language question feature. The last one would need explicit consent for any data leaving the phone, and must explain results from `:analysis` rather than generate its own.
+After version 1, consider background sync and notifications through the connector server, and an optional natural-language question feature. The last one would need explicit consent for any data leaving the phone, and must explain results from `src/analysis` rather than generate its own.
 
 ## 12. Success criteria
 
@@ -484,18 +590,25 @@ After version 1, consider the AAPS local broadcast, Tidepool import, and an opti
 | Slow absorption is mistaken for wrong basal or missing carbs | Longer windows, stricter fasting blocks, H3 and H4 limits |
 | AAPS or Nightscout changes its data format | Tolerant parsing, skipped-record counts, contract tests with fixtures per AAPS version |
 | Loop status documents make sync slow | Shorter history, field selection, store only the fields needed |
-| Requiring Nightscout excludes some users | Local broadcast support after version 1 |
+| Some users do not have Nightscout | File import in version 1, connector server later |
+| Two sources record the same dose | One main source for insulin and carbs, never merged |
+| The connector server is exposed to the internet | Sign-in, fixed list of services, security review |
+| Nightscout blocks the app (CORS) | Clear connection test, setup guide, same-address hosting as a fallback |
+| The browser deletes local data | Persistent storage request, backup file, new import from Nightscout |
+| N1 is seen late because the app is closed | Say so in pregnancy mode, daily opening, optional server after version 1 |
 
 ## 14. Open decisions
 
 | # | Question | Assumed in this draft |
 |---|---|---|
-| 1 | Private use, open source or Google Play? | Private first. This affects section 9 most |
-| 2 | Is Nightscout available for all target users? | Yes |
+| 1 | Private use, open source or public website? | Private first. This affects section 9 most |
+| 2 | Which sources are needed besides Nightscout? | File import first, then Tidepool, Dexcom or LibreLinkUp by need |
 | 3 | Should the app ever suggest setting values? | No |
-| 4 | Is any cloud or AI processing acceptable? | No, everything on the phone |
+| 4 | Is any cloud or AI processing acceptable? | No, everything in the browser on the phone |
 | 5 | Which licence? | Undecided |
 | 6 | Who will do the clinical review of pregnancy mode? | Undecided. Pregnancy mode cannot be released without it |
+| 7 | Where will the app be hosted? | Any static HTTPS host. Needed by the end of milestone 1 |
+| 8 | Which phone and browser will be used? | Current Chrome on Android or Safari on iPhone |
 
 ## 15. Related projects
 
@@ -522,5 +635,9 @@ After version 1, consider the AAPS local broadcast, Tidepool import, and an opti
 - [Closed loop with gastroparesis, case series](https://pmc.ncbi.nlm.nih.gov/articles/PMC8564229)
 - [AAPS: COB calculation](https://androidaps.readthedocs.io/en/latest/DailyLifeWithAaps/CobCalculation.html)
 - [AAPS: Extended carbs](https://androidaps.readthedocs.io/en/latest/DailyLifeWithAaps/ExtendedCarbs.html)
-- [Health Connect: read data](https://developer.android.com/guide/health-and-fitness/health-connect/develop/read-data)
+- [Nightscout settings, including CORS](https://github.com/nightscout/cgm-remote-monitor/blob/master/README.md)
+- [Dexcom API overview](https://developer.dexcom.com/docs/dexcomv3/endpoint-overview)
+- [Tidepool authentication](https://dev-docs.tidepool.org/docs/authentication)
+- [Browser storage limits and deletion](https://developer.mozilla.org/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
+- [Support for periodic background sync](https://caniuse.com/wf-periodic-background-sync)
 - [MDCG 2019-11 rev. 1, software classification](https://health.ec.europa.eu/latest-updates/update-mdcg-2019-11-rev1-qualification-and-classification-software-regulation-eu-2017745-and-2025-06-17_en)
