@@ -7,7 +7,7 @@ import { MMOL_FACTOR } from '../nightscout/mapping'
 import { parseCsv } from './csv'
 import { guessOrder, readTime, zoneOffset } from './dates'
 import { nightscoutRecords, parseFile, suggestMapping, tableRecords, type TableFile } from './importFile'
-import { countStored } from '../testing/stored'
+import { countStored, storedRecords } from '../testing/stored'
 
 const UTC = (): number => 0
 
@@ -131,11 +131,22 @@ describe('tables', () => {
     const file = table('time,glucose,carbs\n2026-03-02 08:00,110,20\n2026-03-02 08:05,112,\n')
     const connection = await fileConnection(db, 'Files', 1)
     const batch = tableRecords(connection.id, file, suggestMapping(file), UTC)
-    await importBatch(db, connection, batch, 1)
-    await importBatch(db, await fileConnection(db, 'Files', 2), batch, 2)
+    await importBatch(db, connection, batch, 1, 'add')
+    await importBatch(db, await fileConnection(db, 'Files', 2), batch, 2, 'add')
     expect(await countStored(db.glucose)).toBe(2)
     expect(await countStored(db.treatments)).toBe(1)
     expect(await db.connections.count()).toBe(1)
+    await db.delete()
+  })
+
+  test('replaces earlier files when they were read with the wrong time zone', async () => {
+    const db = new AppDatabase('files-replaced')
+    const file = table('time,insulin\n2026-03-02 08:00,4\n')
+    const connection = await fileConnection(db, 'Files', 1)
+    const read = (zone: string) => tableRecords(connection.id, file, suggestMapping(file), zoneOffset(zone))
+    await importBatch(db, connection, read('UTC'), 1, 'add')
+    await importBatch(db, connection, read('Europe/Oslo'), 2, 'replace')
+    expect((await storedRecords(db.treatments)).map((r) => r.time)).toEqual([Date.UTC(2026, 2, 2, 7)])
     await db.delete()
   })
 })

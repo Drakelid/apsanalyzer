@@ -19,7 +19,7 @@ export const SOURCES: Readonly<Record<ConnectorId, SourceText>> = {
     gives: 'can give',
     needs: 'You need a CSV or JSON export, for example from Dexcom Clarity, LibreView or Tidepool. Newer data needs a new file.',
   },
-  demo: { name: 'Demo data', gives: 'shows made-up', needs: 'You need nothing.' },
+  demo: { name: 'Demo data', gives: 'shows made-up', needs: 'You need nothing. It is removed when your own data arrives.' },
 }
 
 export const CHECK_NAMES: Readonly<Record<CheckId, string>> = {

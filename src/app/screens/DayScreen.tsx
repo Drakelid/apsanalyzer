@@ -134,7 +134,7 @@ function DayContent({ reply, f }: DayContentProps) {
               <li key={e.start}>
                 <p>
                   <strong>{time(e.start)}</strong> for {formatDuration((e.end - e.start) / 60_000)}, lowest {f.glucose(e.extreme)}
-                  {e.possibleCompression && '. This may be a false reading from lying on the sensor.'}
+                  {e.possibleCompression && '. This could be a false reading from lying on the sensor, but it can also be real. Leave it out only if you know that it was false.'}
                 </p>
                 <Checkbox checked={has('ignoreLow', e.start)} onChange={(on) => void setTag('ignoreLow', e.start, on)}>Leave out of insights</Checkbox>
               </li>

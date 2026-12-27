@@ -92,14 +92,22 @@ export interface AgpPart extends TargetPart {
   readonly agp: Agp
 }
 
+/** Time below 54 mg/dL, which is the same limit in every target profile. */
+export interface VeryLowShare {
+  readonly percent: number
+  /** True when it concerns the last 14 days, because the whole period would hide how bad they were. */
+  readonly isLatest: boolean
+}
+
 export interface AnalysisReport {
   readonly period: Period
   readonly available: readonly DataType[]
   readonly latestReading: number | null
   readonly parts: readonly MetricsPart[]
   readonly previous: Metrics | null
-  /** Percent of the whole period below 54 mg/dL, which is the same limit in every target profile. */
-  readonly veryLow: number | null
+  readonly veryLow: VeryLowShare | null
+  /** Lows of the last 14 days that the user has left out of the insights. */
+  readonly ignoredLows: number
   readonly agp: readonly AgpPart[]
   readonly days: readonly DayReport[]
   readonly weeks: readonly WeekReport[]
@@ -232,7 +240,11 @@ function episodesBetween(
 ): readonly Episode[] {
   return findEpisodes(samplesBetween(ctx.samples, from - DAY, to + DAY), kind, ctx.targetsOn)
     .filter((e) => e.start < to && e.end > from)
-    .map((e) => markCompression(e, ctx.samples, ctx.input.loopStatus))
+    .map((e) =>
+      markCompression(e, {
+        samples: ctx.samples, status: ctx.input.loopStatus, carbs: ctx.input.carbs, basal: ctx.basal,
+      }),
+    )
 }
 
 export function analyze(input: AnalysisInput, config: RuleConfig = DEFAULT_CONFIG): AnalysisReport {
@@ -259,7 +271,8 @@ export function analyze(input: AnalysisInput, config: RuleConfig = DEFAULT_CONFI
     latestReading: ctx.samples[ctx.samples.length - 1]?.time ?? null,
     parts,
     previous: comparable && parts.length === 1 && before.coverage >= MIN_COVERAGE ? before : null,
-    veryLow: veryLowShare(samples),
+    veryLow: worstVeryLow(samples, ctx.windowSamples),
+    ignoredLows: ctx.ignoredLows,
     agp: targetParts.map((part) => ({
       ...part,
       agp: computeAgp(samples.filter((s) => isInPeriod(s.day, part))),
@@ -299,6 +312,13 @@ export function analyze(input: AnalysisInput, config: RuleConfig = DEFAULT_CONFI
 function veryLowShare(samples: readonly Sample[]): number | null {
   const total = coveredMs(samples)
   return total === 0 ? null : (coveredMs(samples.filter((s) => s.mgdl < VERY_LOW)) / total) * 100
+}
+
+function worstVeryLow(period: readonly Sample[], latest: readonly Sample[]): VeryLowShare | null {
+  const [whole, recent] = [veryLowShare(period), veryLowShare(latest)]
+  if (whole === null) return recent === null ? null : { percent: recent, isLatest: true }
+  const isLatest = recent !== null && recent > whole
+  return { percent: isLatest ? recent : whole, isLatest }
 }
 
 function sameTargets(a: Metrics, b: Metrics | null): boolean {

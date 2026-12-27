@@ -2,8 +2,9 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { analyze } from '../analysis/reports'
 import { DAY, HOUR, MINUTE } from '../analysis/types'
-import { addDemoConnection } from './connections'
+import { addDemoConnection, fileConnection, importBatch } from './connections'
 import { createDemoConnector } from './connectors/registry'
+import type { Connector } from './connectors/types'
 import {
   AppDatabase,
   deleteAllData,
@@ -170,6 +171,22 @@ describe('profile timeline', () => {
   })
 })
 
+describe('loop mode', () => {
+  const mode = (time: number, value: 'open' | 'noInsulin', end: number | null = null): DataRecord => ({
+    key: `a|m${time}`, connectionId: 'a', time, offsetMin: null, kind: 'loopMode', value: { start: time, end, mode: value },
+  })
+
+  test('finds the lasting mode set long before the period', async () => {
+    await db.connections.put(connection('a', 1))
+    await store([
+      mode(NOW - 300 * DAY, 'open'), mode(NOW - 200 * DAY, 'noInsulin', NOW - 200 * DAY + HOUR),
+      bolus('a', NOW - 100 * DAY), sgv('a', NOW - HOUR),
+    ])
+    const { input } = await loadInput(db, { now: NOW, period: 14, deviceOffset: UTC })
+    expect(input.loopModes).toEqual([{ start: NOW - 300 * DAY, end: null, mode: 'open' }])
+  })
+})
+
 describe('demo data', () => {
   test('gives insights, and the same data every time', async () => {
     await addDemoConnection(db, 'Demo', NOW)
@@ -189,6 +206,77 @@ describe('demo data', () => {
     await syncConnection(db, connector, demo, { now: NOW })
     expect(await countStored(db.glucose)).toBe(records)
   }, 30_000)
+})
+
+describe('demo data and real data', () => {
+  const batch = (records: readonly DataRecord[]) => ({ records, deleted: [], skipped: 0 })
+
+  async function startDemo(): Promise<void> {
+    await addDemoConnection(db, 'Demo', NOW - DAY)
+    await store([sgv('demo', NOW - HOUR, 200), bolus('demo', NOW - HOUR)])
+    await db.tags.put({ id: 'ignoreLow-1', kind: 'ignoreLow', time: NOW - HOUR })
+    await db.dismissals.put({ key: 'L1-0', dismissedAt: 1, impactMinutes: 1, notUseful: false })
+  }
+
+  test('the demo goes away when a file is imported', async () => {
+    await startDemo()
+    await importBatch(db, await fileConnection(db, 'Files', NOW), batch([sgv('file', NOW - HOUR, 100)]), NOW, 'add')
+    expect((await db.connections.toArray()).map((c) => c.id)).toEqual(['file'])
+    expect(await countStored(db.glucose)).toBe(1)
+    expect(await countStored(db.treatments)).toBe(0)
+    // Marks set on made-up days must not hide anything in the real ones.
+    expect(await db.tags.count()).toBe(0)
+    expect(await db.dismissals.count()).toBe(0)
+  })
+
+  test('the demo goes away when a real source sends its first data, but not before', async () => {
+    await startDemo()
+    const real = connection('real', NOW)
+    await db.connections.put(real)
+    const connector = (records: readonly DataRecord[]): Connector => ({
+      ...createDemoConnector(UTC),
+      id: 'file',
+      async *fetchChanges() { yield { batch: batch(records), state: {}, progress: 1 } },
+    })
+    await syncConnection(db, connector([]), real, { now: NOW })
+    expect(await db.connections.count()).toBe(2)
+    await syncConnection(db, connector([sgv('real', NOW - HOUR, 100)]), real, { now: NOW })
+    expect((await db.connections.toArray()).map((c) => c.id)).toEqual(['real'])
+    expect((await loadInput(db, { now: NOW, period: 14, deviceOffset: UTC })).input.glucose.map((g) => g.mgdl)).toEqual([100])
+  })
+
+  test('made-up data is never mixed with real data', async () => {
+    await startDemo()
+    await db.connections.put(connection('real', NOW))
+    await store([sgv('real', NOW - 2 * HOUR, 100)])
+    const { input, sources } = await loadInput(db, { now: NOW, period: 14, deviceOffset: UTC })
+    expect(input.glucose.map((g) => g.mgdl)).toEqual([100])
+    expect(input.boluses).toEqual([])
+    expect(sources).toEqual({ glucose: 'real' })
+  })
+
+  test('marks on real days are kept when a demo is removed later', async () => {
+    await startDemo()
+    await db.connections.put({ ...connection('real', NOW), lastSuccess: NOW - DAY })
+    await importBatch(db, await fileConnection(db, 'Files', NOW), batch([sgv('file', NOW - HOUR)]), NOW, 'add')
+    expect(await db.tags.count()).toBe(1)
+  })
+})
+
+describe('events', () => {
+  test('counts an event that two connections have once', async () => {
+    await db.connections.bulkPut([connection('a', 1), connection('b', 2)])
+    const event = (id: string, time: number): DataRecord => ({
+      key: `${id}|e${time}`, connectionId: id, time, offsetMin: null, kind: 'event',
+      value: { time, type: 'exercise', durationMs: HOUR, notes: '' },
+    })
+    await store([
+      event('a', NOW - 5 * HOUR), event('b', NOW - 5 * HOUR + MINUTE), event('b', NOW - HOUR),
+      sgv('a', NOW - HOUR),
+    ])
+    const { input } = await loadInput(db, { now: NOW, period: 14, deviceOffset: UTC })
+    expect(input.events.map((e) => e.time)).toEqual([NOW - 5 * HOUR, NOW - HOUR])
+  })
 })
 
 describe('settings and deletion', () => {

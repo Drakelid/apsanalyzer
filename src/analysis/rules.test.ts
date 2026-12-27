@@ -215,18 +215,22 @@ describe('slow absorption', () => {
 
 describe('settings', () => {
   test('B1 sees through flat glucose when the loop delivers 30% more than scheduled', () => {
-    const data = input(14, { tempBasals: range(14 * 8).map((i) => temp(at(0, i * 3), 1.3)) })
+    const data = input(14, { carbs: range(14).map((d) => carbs(at(d, 12))), tempBasals: range(14 * 8).map((i) => temp(at(0, i * 3), 1.3)) })
     const found = insight(data, 'B1')
     expect(found!.params).toMatchObject({ direction: 'more', percent: 30, isFlat: true })
   })
 
   test('B1 counts small automatic boluses as delivered insulin', () => {
-    const data = input(14, { boluses: range(14).flatMap((d) => [smb(at(d, 3, 30), 0.5), smb(at(d, 4), 0.5)]) })
+    const data = input(14, {
+      carbs: range(14).map((d) => carbs(at(d, 12))),
+      boluses: range(14).flatMap((d) => [smb(at(d, 3, 30), 0.5), smb(at(d, 4), 0.5)]),
+    })
     expect(insight(data, 'B1')).toMatchObject({ blockStartMin: 180, blockEndMin: 360 })
   })
 
   test('B1 leaves out time when the loop still counts carbs as active', () => {
     const data = input(14, {
+      carbs: range(14).map((d) => carbs(at(d, 12))),
       tempBasals: range(14 * 8).map((i) => temp(at(0, i * 3), 1.3)),
       loopStatus: loopStatus(14).map((s) => ({ ...s, cob: 12 })),
     })
@@ -234,7 +238,7 @@ describe('settings', () => {
   })
 
   test('B1 stays silent when delivery follows the schedule', () => {
-    const data = input(14, { boluses: [manual(at(0, 12))] })
+    const data = input(14, { carbs: range(14).map((d) => carbs(at(d, 12))), boluses: [manual(at(0, 12))] })
     expect(outcome(runInsights(data), 'B1').kind).toBe('noPattern')
   })
 
@@ -244,7 +248,7 @@ describe('settings', () => {
       carbs: range(14).map((d) => carbs(at(d, 12))),
       boluses: range(14).map((d) => manual(at(d, 12))),
     })
-    expect(insight(data, 'B2')!.params).toMatchObject({ direction: 'up', nights: 14 })
+    expect(insight(data, 'B2')!.params).toMatchObject({ direction: 'up', nights: 13, eligible: 13 })
   })
 
   test('T1 reports a shift in total daily dose, but not from missing records', () => {
@@ -395,7 +399,7 @@ describe('illness', () => {
 
   test('does not judge a window that is mostly illness', () => {
     const data = input(14, { context: [ill(0, 11)] })
-    expect(outcome(runInsights(data), 'L1')).toEqual({ kind: 'notEnoughData', reason: 'coverage' })
+    expect(outcome(runInsights(data), 'L1')).toEqual({ kind: 'notEnoughData', reason: 'illness' })
   })
 })
 

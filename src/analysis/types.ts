@@ -63,7 +63,8 @@ export interface ProfileSegment {
   readonly isTemporary: boolean
 }
 
-export type LoopMode = 'closed' | 'lowSuspendOnly' | 'open' | 'off'
+/** With `off`, the pump still gives the scheduled basal. With `noInsulin`, it is disconnected or suspended. */
+export type LoopMode = 'closed' | 'lowSuspendOnly' | 'open' | 'off' | 'noInsulin'
 
 export interface LoopModeSegment {
   readonly start: number
@@ -221,10 +222,15 @@ export type RuleId =
 export type TopicId =
   | 'basal' | 'isf' | 'carbRatio' | 'corrections' | 'mealTiming' | 'mealType'
   | 'carbEntry' | 'lowTreatment' | 'siteChange' | 'loopConnection' | 'exercise' | 'overall'
+  | 'insulinDelivery'
 
 export type CaveatId =
   | 'missingCarbs' | 'mixedSettings' | 'compression' | 'hiddenSettings'
   | 'pregnancyChange' | 'slowAbsorption' | 'treatmentCarbs' | 'coverage' | 'concentration'
+  | 'loopCorrecting' | 'unknownMode' | 'newSensor'
+
+/** Fixed safety texts, shown with the finding itself and not among the limitations. */
+export type SafetyNoteId = 'ketones' | 'veryLow'
 
 export interface Factor {
   readonly id: 'correction' | 'basalReduced' | 'recentSmb' | 'tempTarget' | 'exercise' | 'afterMeal' | 'carbsGone'
@@ -257,10 +263,20 @@ export interface Insight {
   readonly factors: readonly Factor[]
   readonly topics: readonly TopicId[]
   readonly caveats: readonly CaveatId[]
+  readonly safetyNotes: readonly SafetyNoteId[]
+  /** Lowest glucose behind an insight about lows. Null for other insights. */
+  readonly lowest: number | null
+}
+
+/** Part of the day in local minutes. It passes midnight when `to` is not after `from`. */
+export interface PartOfDay {
+  readonly from: number
+  readonly to: number
 }
 
 export type RuleOutcome =
   | { readonly kind: 'found'; readonly insights: readonly Insight[] }
-  | { readonly kind: 'noPattern' }
-  | { readonly kind: 'notEnoughData'; readonly reason: DataType | 'coverage' | 'events' | 'days' }
-  | { readonly kind: 'suppressed'; readonly reason: 'slowAbsorption' | 'pregnancy' }
+  /** `unseen` holds the parts of the day with too little data to judge. */
+  | { readonly kind: 'noPattern'; readonly unseen?: readonly PartOfDay[] }
+  | { readonly kind: 'notEnoughData'; readonly reason: DataType | 'coverage' | 'events' | 'days' | 'illness' }
+  | { readonly kind: 'suppressed'; readonly reason: 'slowAbsorption' | 'pregnancy' | 'moreLows' }

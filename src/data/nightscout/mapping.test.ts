@@ -125,7 +125,7 @@ describe('other treatments', () => {
     const [hour] = treatment({
       eventType: 'OpenAPS Offline', mode: 'DISCONNECTED_PUMP', originalDuration: HOUR,
     })
-    expect(hour?.value).toMatchObject({ end: TIME + HOUR, mode: 'off' })
+    expect(hour?.value).toMatchObject({ end: TIME + HOUR, mode: 'noInsulin' })
     const [closed] = treatment({ eventType: 'OpenAPS Offline', mode: 'CLOSED_LOOP' })
     expect(closed?.value).toMatchObject({ mode: 'closed' })
   })
@@ -216,6 +216,6 @@ describe('documents in general', () => {
 
   test('reports deleted documents', () => {
     const batch = mapDocuments('c', 'treatments', [{ identifier: 'x', isValid: false, date: TIME, carbs: 5 }])
-    expect(batch).toEqual({ records: [], deleted: ['c|x', 'c|x#extended', 'c|x#carbs'], skipped: 0 })
+    expect(batch).toEqual({ records: [], deleted: ['c|x', 'c|x#extended', 'c|x#carbs'], emptied: [], skipped: 0 })
   })
 })

@@ -1,3 +1,4 @@
+import type { Table } from 'dexie'
 import type { ConnectorId } from './connectors/types'
 import type { AppDatabase, Connection } from './db'
 import { normalizeUrl } from './nightscout/client'
@@ -60,7 +61,6 @@ async function updateToken(
 ): Promise<void> {
   const typed = draft.token.trim()
   if (typed !== '') return saveToken(db, connection.id, typed, draft.savesToken)
-  if (!isSameSite(draft.url, connection.url)) return deleteToken(db, connection.id)
   if (draft.savesToken === connection.savesToken) return
   const current = await readToken(db, connection.id)
   if (current !== null) await saveToken(db, connection.id, current, draft.savesToken)
@@ -80,7 +80,8 @@ export async function editConnection(
   oldData: OldData,
 ): Promise<void> {
   const url = normalizeUrl(draft.url) ?? draft.url.trim()
-  await updateToken(db, connection, draft)
+  // In this order, a failure halfway leaves no token behind that belongs to the other site.
+  if (!isSameSite(draft.url, connection.url)) await deleteToken(db, connection.id)
   await db.transaction('rw', [db.connections, db.syncStates, ...dataTables(db)], async () => {
     if (url !== connection.url) {
       // Another address is another history, so the import starts again.
@@ -100,6 +101,32 @@ export async function editConnection(
       lastFailure: null,
     })
   })
+  await updateToken(db, connection, draft)
+}
+
+/** The tables that `removeDemo` writes to, for use in a transaction. */
+export const demoTables = (db: AppDatabase): Table[] => [
+  db.connections,
+  db.syncStates,
+  db.tags,
+  db.dismissals,
+  ...dataTables(db),
+]
+
+/**
+ * Made-up data must never be read as the user's own, so the demo goes away when real data arrives.
+ * Marks and hidden insights go with it when they can only be about the demo.
+ */
+export async function removeDemo(db: AppDatabase): Promise<void> {
+  const connections = await db.connections.toArray()
+  if (!connections.some((c) => c.id === DEMO_CONNECTION_ID)) return
+  await db.connections.delete(DEMO_CONNECTION_ID)
+  await db.syncStates.delete(DEMO_CONNECTION_ID)
+  await deleteRecords(db, DEMO_CONNECTION_ID)
+  const hadRealData = connections.some((c) => c.id !== DEMO_CONNECTION_ID && c.lastSuccess !== null)
+  if (hadRealData) return
+  await db.tags.clear()
+  await db.dismissals.clear()
 }
 
 export async function addDemoConnection(db: AppDatabase, name: string, now: number): Promise<void> {
@@ -140,16 +167,22 @@ export async function fileConnection(
   return connection
 }
 
+/** Replacing is for a file that was read with the wrong columns or time zone the first time. */
+export type ImportMode = 'add' | 'replace'
+
 export async function importBatch(
   db: AppDatabase,
   connection: Connection,
   batch: RecordBatch,
   now: number,
+  mode: ImportMode,
 ): Promise<FileImportResult> {
   await db.transaction(
     'rw',
-    [db.connections, ...dataTables(db)],
+    demoTables(db),
     async () => {
+      if (batch.records.length > 0) await removeDemo(db)
+      if (mode === 'replace') await deleteRecords(db, connection.id)
       await storeBatch(db, batch)
       await db.connections.update(connection.id, { lastSuccess: now, skipped: batch.skipped })
     },

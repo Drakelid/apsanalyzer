@@ -195,6 +195,25 @@ describe('later syncs', () => {
     expect((await storedRecords(db.treatments)).map((r) => r.kind)).toEqual(['carbs'])
   })
 
+  test('removes a dose that was edited to nothing', async () => {
+    const dose = { identifier: 'm', date: NOW - DAY, eventType: 'Meal Bolus', insulin: 4, carbs: 40, srvModified: 1 }
+    const server = createMockNightscout({ treatments: [dose] }, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    await sync(server, connection)
+    server.data = { ...server.data, treatments: [{ ...dose, insulin: 0, carbs: null, srvModified: NOW + 1 }] }
+    await sync(server, connection, NOW + HOUR)
+    expect(await countStored(db.treatments)).toBe(0)
+  })
+
+  test('counts an unreadable record once, however often it is read', async () => {
+    const date = NOW - HOUR
+    const bad = { identifier: 'bad', date, created_at: new Date(date).toISOString(), eventType: 'Temp Basal', duration: 30 }
+    const server = createMockNightscout({ treatments: [bad] }, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    for (const hours of [0, 1, 2, 24]) await sync(server, connection, NOW + hours * HOUR)
+    expect((await db.connections.get(connection.id))?.skipped).toBe(1)
+  })
+
   test('starts again when the address is changed during a sync', async () => {
     const old = createMockNightscout({ entries: [entry('old', NOW - HOUR), entry('old2', NOW - 60 * DAY)] }, { now: NOW })
     // In the part that is already imported from the old address, and too old to be read again.

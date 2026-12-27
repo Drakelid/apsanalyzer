@@ -22,9 +22,11 @@ export function Onboarding() {
   const [targets, setTargets] = useState<FirstTargets>('general')
   const [accepted, setAccepted] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
+  const [hasFailed, setHasFailed] = useState(false)
 
   const start = async (choice: Start): Promise<void> => {
     setIsStarting(true)
+    setHasFailed(false)
     try {
       await saveFirstTargets(targets)
       if (choice === 'demo') await addDemoConnection(db, 'Demo data', Date.now())
@@ -36,6 +38,8 @@ export function Onboarding() {
       await changePreferences({ unit, onboarded: true })
       markUsed()
       if (choice === 'demo') void syncAll(true)
+    } catch {
+      setHasFailed(true)
     } finally {
       setIsStarting(false)
     }
@@ -108,6 +112,11 @@ export function Onboarding() {
             Try with demo data
           </button>
         </div>
+        {hasFailed && (
+          <Notice kind="alert" live>
+            <p>Your choices could not be saved. Storage in this browser may be full or turned off, for example in a private window.</p>
+          </Notice>
+        )}
         <details open={wasUsed()}>
           <summary>Restore a backup</summary>
           <RestoreForm onRestored={() => { markUsed(); navigate('') }} />

@@ -1,3 +1,4 @@
+import { DEMO_CONNECTION_ID, demoTables, removeDemo } from './connections'
 import type { Connector, SyncStep } from './connectors/types'
 import type { AppDatabase, Connection } from './db'
 import { SourceError } from './nightscout/client'
@@ -14,12 +15,13 @@ async function storeStep(db: AppDatabase, started: Connection, step: SyncStep): 
   const connectionId = started.id
   return db.transaction(
     'rw',
-    [db.connections, db.syncStates, ...dataTables(db)],
+    demoTables(db),
     async () => {
       const connection = await db.connections.get(connectionId)
       // Removed, paused or moved to another address while the sync was running.
       if (connection === undefined || connection.isPaused) return false
       if (connection.url !== started.url) return false
+      if (connectionId !== DEMO_CONNECTION_ID && step.batch.records.length > 0) await removeDemo(db)
       await storeBatch(db, step.batch)
       await db.syncStates.put({ connectionId, state: step.state })
       if (step.batch.skipped > 0) {

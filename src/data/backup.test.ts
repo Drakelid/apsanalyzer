@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { TARGETS } from '../analysis/targets'
 import { createBackup, restoreBackup } from './backup'
-import { addConnection, editConnection } from './connections'
+import { addConnection, addDemoConnection, editConnection } from './connections'
 import { AppDatabase, readPreferences, updatePreferences } from './db'
 import { readToken } from './secrets'
 
@@ -60,6 +60,22 @@ test('leaves the address and token of a connection that already exists alone', a
   expect((await source.connections.get(connection.id))?.url).toBe('https://new.example')
   expect(await readToken(source, connection.id)).toBe('reader-new')
   expect(await source.secrets.count()).toBe(0)
+}, 20_000)
+
+test('does not remember a token that the user did not want remembered', async () => {
+  const [connection] = await source.connections.toArray()
+  await editConnection(source, connection!, { ...connection!, token: TOKEN, savesToken: false }, 'keep')
+  const text = await createBackup(source, { password: PASSWORD, includeTokens: true, now: 7 })
+  await restoreBackup(target, text, PASSWORD)
+  expect(await target.secrets.count()).toBe(0)
+  expect((await target.connections.toArray())[0]?.savesToken).toBe(false)
+  expect(await readToken(target, connection!.id)).toBe(TOKEN)
+}, 20_000)
+
+test('does not bring demo data back next to a real source', async () => {
+  await addDemoConnection(source, 'Demo', 1)
+  await restoreBackup(target, await createBackup(source, { password: PASSWORD, includeTokens: false, now: 7 }), PASSWORD)
+  expect((await target.connections.toArray()).map((c) => c.connectorId)).toEqual(['nightscout'])
 }, 20_000)
 
 test('shows nothing readable in the file', async () => {

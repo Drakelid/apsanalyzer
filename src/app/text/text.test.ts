@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { runInsights } from '../../analysis/engine'
-import { FIRST_DAY, glucose, input } from '../../analysis/testing/builder'
+import { FIRST_DAY, glucose, input, patternless } from '../../analysis/testing/builder'
 import type { Insight, RuleId } from '../../analysis/types'
 import type { Connection } from '../../data/db'
 import { statusText } from './connections'
@@ -19,7 +19,7 @@ import {
   signed,
   toMgdl,
 } from './format'
-import { CAVEATS, factorText, insightText, missingTypes, outcomeText, revealsContext, RULE_NAMES, TOPICS } from './insights'
+import { CAVEATS, caveatsFor, factorText, ILLNESS_ADVICE, insightText, missingTypes, nothingFoundText, openChecks, outcomeText, revealsContext, RULE_NAMES, safetyText, TOPICS } from './insights'
 
 const mmol = createFormatter('mmol')
 const mgdl = createFormatter('mgdl')
@@ -65,29 +65,31 @@ function insight(ruleId: RuleId, params: Insight['params']): Insight {
   return {
     key: ruleId, ruleId, ruleVersion: 1, category: 'low', confidence: 'high', params, evidence: [],
     blockStartMin: 120, blockEndMin: 300, impactMinutes: 0, coverage: 1, factors: [], topics: [], caveats: [],
+    safetyNotes: [], lowest: null,
   }
 }
 
 const EXAMPLES: Readonly<Record<RuleId, readonly Insight['params'][]>> = {
   L1: [
-    { days: 5, windowDays: 14, averageMinutes: 35, lowest: 50, limit: 70 },
-    { days: 5, windowDays: 14, averageMinutes: 35, lowest: 50, limit: 70, alsoHighDays: 7 },
+    { days: 5, windowDays: 14, averageMinutes: 35, lowest: 50, veryLowDays: 2, limit: 70 },
+    { days: 5, windowDays: 14, averageMinutes: 35, lowest: 60, veryLowDays: 0, limit: 70 },
+    { days: 5, windowDays: 14, averageMinutes: 35, lowest: 50, veryLowDays: 1, limit: 70, alsoHighDays: 7 },
   ],
-  L2: [{ count: 4, meals: 12, averageHours: 3.1 }],
+  L2: [{ count: 4, meals: 12, averageHours: 3.1, lowest: 60, veryLowDays: 0 }],
   L3: [{ count: 4, lows: 9, typicalPeak: 220 }],
   H1: [{ days: 9, windowDays: 14, typical: 210, limit: 180 }],
   H2: [
     { period: 'breakfast', slow: false, meals: 9, rise: 95, peakAfterMin: 75, lateRise: 0 },
     { period: 'dinner', slow: true, meals: 9, rise: 95, peakAfterMin: 175, lateRise: 40 },
   ],
-  H3: [{ early: 9, later: 10, difference: 30, minutes: 10 }],
+  H3: [{ early: 9, later: 10, difference: 30, minutes: 10, earlyLows: 1, laterLows: 2, allEarly: 10, allLater: 11 }],
   H4: [{ count: 6, days: 5 }],
   M1: [{ count: 6, meals: 9, peakAfterMin: 170, alreadyLonger: false }],
-  M2: [{ count: 3, lowAfterMin: 60, highAfterMin: 260 }],
+  M2: [{ count: 3, meals: 9, lowest: 60, veryLowDays: 0, lowAfterMin: 60, highAfterMin: 260 }],
   N1: [{ percent: 18, contactToday: true }, { percent: 18, contactToday: false }],
   B1: [
-    { direction: 'more', days: 9, percent: 30, isFlat: true },
-    { direction: 'less', days: 9, percent: 30, isFlat: false },
+    { direction: 'more', days: 9, eligible: 12, percent: 30, isFlat: true, typical: 120 },
+    { direction: 'less', days: 9, eligible: 12, percent: 30, isFlat: false, typical: 120 },
   ],
   B2: [
     { direction: 'up', nights: 8, eligible: 10, drift: 40 },
@@ -99,11 +101,11 @@ const EXAMPLES: Readonly<Record<RuleId, readonly Insight['params'][]>> = {
   ],
   S1: [{ sites: 6, difference: 20 }],
   C1: [
-    { changeDay: FIRST_DAY, daysBefore: 9, daysAfter: 9, inRange: 6, inRangeClear: true, below: -1, belowClear: true, mean: -9, meanClear: true },
-    { changeDay: FIRST_DAY, daysBefore: 9, daysAfter: 9, inRange: 1, inRangeClear: false, below: 0, belowClear: false, mean: -1, meanClear: false },
+    { changeDay: FIRST_DAY, daysBefore: 9, daysAfter: 9, inRange: 6, inRangeClear: true, below: -1, belowClear: true, belowBefore: 3, belowAfter: 2, mean: -9, meanClear: true },
+    { changeDay: FIRST_DAY, daysBefore: 9, daysAfter: 9, inRange: 1, inRangeClear: false, below: 0.8, belowClear: false, belowBefore: 2, belowAfter: 2.8, mean: -1, meanClear: false },
   ],
-  O1: [{ percent: 80, gaps: 9, longestHours: 5 }, { percent: 80, gaps: 0, longestHours: 0 }],
-  E1: [{ count: 3, sessions: 5, averageHours: 6 }],
+  O1: [{ percent: null, gaps: 0, longestHours: 0, stoppedHours: 5, isStopped: true }, { percent: 80, gaps: 9, longestHours: 5, stoppedHours: 3 }, { percent: 80, gaps: 0, longestHours: 0, stoppedHours: 0 }],
+  E1: [{ count: 3, sessions: 5, averageHours: 6, lowest: 60, veryLowDays: 0 }],
   P1: [{ points: 6, now: 74, days: 14 }],
 }
 
@@ -138,7 +140,9 @@ describe('insight wording', () => {
   })
 
   test('shared phrases give no advice', () => {
-    for (const text of [...Object.values(TOPICS), ...Object.values(CAVEATS)]) expect(text).not.toMatch(ADVICE)
+    for (const text of [
+      ...Object.values(TOPICS), ...Object.values(CAVEATS), ILLNESS_ADVICE, safetyText('ketones', mmol), safetyText('veryLow', mmol),
+    ]) expect(text).not.toMatch(ADVICE)
     expect(factorText({ id: 'correction', count: 4, total: 5 })).toBe(
       'In 4 of 5 cases, a manual correction was given in the four hours before.',
     )
@@ -148,11 +152,38 @@ describe('insight wording', () => {
     for (const [ruleId, examples] of Object.entries(EXAMPLES)) {
       for (const params of examples) {
         const shown = insight(ruleId as RuleId, params)
-        const { title, finding } = insightText(shown, mmol)
+        const { title, finding } = insightText(shown, mmol, true)
         expect(revealsContext(shown), ruleId).toBe(/pregnan|slow/i.test(`${title} ${finding}`))
       }
     }
-    expect(revealsContext({ ...insight('C1', {}), caveats: ['pregnancyChange'] })).toBe(true)
+  })
+
+  test('hides a health condition without hiding the lows behind it', () => {
+    const swings = insight('M2', EXAMPLES.M2[0]!)
+    expect(insightText(swings, mmol).finding).toContain('Slow absorption')
+    expect(insightText(swings, mmol, true).finding).toContain('The lowest value was 3.3 mmol/L.')
+    const lows: Insight = { ...insight('L2', EXAMPLES.L2[0]!), caveats: ['slowAbsorption', 'compression'] }
+    expect(revealsContext(lows)).toBe(false)
+    expect(caveatsFor(lows, true)).toEqual(['compression'])
+    expect(caveatsFor(lows, false)).toHaveLength(2)
+  })
+
+  test('always states what happened to lows after a profile change', () => {
+    const [clear, unclear] = EXAMPLES.C1.map((p) => insightText(insight('C1', p), mmol).finding)
+    expect(clear).toContain('Time below range was 3.0% before and 2.0% after.')
+    expect(unclear).toContain('Time below range was 2.0% before and 2.8% after, which is not a clear difference.')
+  })
+
+  test('does not call a single late peak a second rise', () => {
+    const late = { ...EXAMPLES.H2[1]!, peakAfterMin: 210 }
+    expect(insightText(insight('H2', late), mmol).finding).not.toContain('rose again')
+    expect(insightText(insight('H2', EXAMPLES.H2[1]!), mmol).finding).toContain('rose again')
+  })
+
+  test('tells what to do when insulin may be missing', () => {
+    expect(safetyText('ketones', mmol)).toMatch(/ketones.*urgent medical help/)
+    expect(ILLNESS_ADVICE).toMatch(/ketones.*urgent medical help/)
+    expect(safetyText('veryLow', mmol)).toContain('3.0 mmol/L')
   })
 
   test('says who to contact, and when, if insulin needs fall in pregnancy', () => {
@@ -198,11 +229,37 @@ describe('checks without a result', () => {
     expect(Object.keys(text).sort()).toEqual(Object.keys(RULE_NAMES).sort())
   })
 
+  test('never makes unchecked hours or missing data sound like good news', () => {
+    const nights = glucose(14, (d, m) => (m < 360 && d < 10 ? null : 120))
+    const partly = runInsights(input(14, { glucose: nights })).results
+    expect(openChecks(partly, true)).toContain(
+      'Lows at a time of day: No pattern found, but too little data to judge 00:00–06:00',
+    )
+    const little = runInsights(input(14, { glucose: glucose(14, (_, m) => (m < 400 ? 120 : null)) })).results
+    expect(nothingFoundText(little)).toMatch(/^Most checks could not be made/)
+    const steady = patternless(14, 1000)
+    expect(nothingFoundText(runInsights(steady).results)).toMatch(/^No repeated pattern/)
+  })
+
+  test('keeps health context out of the list of checks unless it is wanted', () => {
+    const results = [
+      { ruleId: 'N1', outcome: { kind: 'notEnoughData', reason: 'insulin' } },
+      { ruleId: 'M1', outcome: { kind: 'notEnoughData', reason: 'events' } },
+      { ruleId: 'L1', outcome: { kind: 'notEnoughData', reason: 'illness' } },
+      { ruleId: 'H3', outcome: { kind: 'suppressed', reason: 'slowAbsorption' } },
+    ] as const
+    expect(openChecks(results, true)).toEqual(['Lows at a time of day: Could not check: too few days with complete data'])
+    expect(openChecks(results, false).join()).toMatch(/Falling insulin needs.*Slow absorption.*illness/)
+  })
+
   test('has words for every outcome', () => {
     expect(outcomeText({ kind: 'found', insights: [] })).toBe('Found')
     expect(outcomeText({ kind: 'suppressed', reason: 'pregnancy' })).toContain('pregnancy')
     expect(outcomeText({ kind: 'suppressed', reason: 'slowAbsorption' })).toContain('slowly')
-    for (const reason of ['coverage', 'events', 'days'] as const) {
+    expect(outcomeText({ kind: 'suppressed', reason: 'moreLows' })).toContain('lows')
+    expect(outcomeText({ kind: 'noPattern', unseen: [{ from: 0, to: 360 }, { from: 720, to: 900 }] }))
+      .toBe('No pattern found, but too little data to judge 00:00–06:00 and 12:00–15:00')
+    for (const reason of ['coverage', 'events', 'days', 'illness'] as const) {
       expect(outcomeText({ kind: 'notEnoughData', reason })).toMatch(/^Could not check: /)
     }
   })

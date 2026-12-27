@@ -35,7 +35,7 @@ export interface MealCurve {
   readonly rise: number
   readonly at60: number | null
   readonly at120: number | null
-  /** How much glucose climbs again after three hours. */
+  /** How much glucose climbs again after three hours, having first come down from an earlier peak. */
   readonly lateRise: number
 }
 
@@ -47,7 +47,7 @@ export interface Meal {
   readonly period: MealPeriod
   readonly slow: boolean
   readonly windowMs: number
-  /** No other meal inside the window, and enough glucose data. */
+  /** No other meal inside the window, unless it was eaten because of a low, and enough glucose data. */
   readonly clean: boolean
   /** First carbs taken for a low inside the window. The curve after this is not only the meal. */
   readonly treatedAt: number | null
@@ -82,6 +82,10 @@ function valueNear(samples: readonly Sample[], time: number): number | null {
   return near.reduce((best, s) => (Math.abs(s.time - time) < Math.abs(best.time - time) ? s : best)).mgdl
 }
 
+function isNearLow(time: number, samples: readonly Sample[], limit: number): boolean {
+  return samplesBetween(samples, time - 20 * MINUTE, time + 10 * MINUTE).some((s) => s.mgdl < limit)
+}
+
 /** Small amounts eaten while low are treatment, not a meal. */
 export function isLowTreatment(
   entry: CarbEntry,
@@ -89,8 +93,7 @@ export function isLowTreatment(
   lowerLimit: number,
 ): boolean {
   if (entry.grams > MAX_TREATMENT_GRAMS || entry.durationMs > 0) return false
-  const recent = samplesBetween(samples, entry.time - 20 * MINUTE, entry.time + 10 * MINUTE)
-  return recent.some((s) => s.mgdl < lowerLimit + TREATMENT_MARGIN)
+  return isNearLow(entry.time, samples, lowerLimit + TREATMENT_MARGIN)
 }
 
 function groupEntries(entries: readonly CarbEntry[]): readonly Group[] {
@@ -115,6 +118,16 @@ export function slowContextHours(input: AnalysisInput, day: DayNumber): number |
   return null
 }
 
+const MIN_DIP = 10
+
+/** Zero for a single late peak, which has no dip before it. */
+function secondRise(early: readonly Sample[], late: readonly Sample[]): number {
+  if (early.length === 0 || late.length === 0) return 0
+  const first = early.reduce((best, s) => (s.mgdl > best.mgdl ? s : best))
+  const dip = Math.min(...early.filter((s) => s.time >= first.time).map((s) => s.mgdl))
+  return first.mgdl - dip < MIN_DIP ? 0 : Math.max(0, Math.max(...late.map((s) => s.mgdl)) - dip)
+}
+
 function curveOf(samples: readonly Sample[], start: number, end: number): MealCurve | null {
   const before = samplesBetween(samples, start - 30 * MINUTE, start + 1)
   const during = samplesBetween(samples, start, end)
@@ -122,10 +135,6 @@ function curveOf(samples: readonly Sample[], start: number, end: number): MealCu
   const baseline = before.reduce((sum, s) => sum + s.mgdl, 0) / before.length
   const peak = during.reduce((best, s) => (s.mgdl > best.mgdl ? s : best))
   const late = during.filter((s) => s.time >= start + 3 * HOUR)
-  const middle = during.filter((s) => s.time >= start + HOUR && s.time < start + 3 * HOUR)
-  const lowest = middle.length === 0 ? NaN : Math.min(...middle.map((s) => s.mgdl))
-  const lateHighest = late.length === 0 ? NaN : Math.max(...late.map((s) => s.mgdl))
-  const lateRise = lateHighest - lowest
   return {
     baseline,
     peak: peak.mgdl,
@@ -133,7 +142,7 @@ function curveOf(samples: readonly Sample[], start: number, end: number): MealCu
     rise: peak.mgdl - baseline,
     at60: valueNear(during, start + HOUR),
     at120: valueNear(during, start + 2 * HOUR),
-    lateRise: Number.isFinite(lateRise) ? Math.max(0, lateRise) : 0,
+    lateRise: secondRise(during.filter((s) => s.time < start + 3 * HOUR), late),
   }
 }
 
@@ -190,8 +199,13 @@ export function findMeals(
     const hasNausea = input.tags.some(
       (t) => t.kind === 'nausea' && t.time >= time && t.time - time <= NAUSEA_MS,
     )
+    // A large snack against a low belongs to what followed this meal, so it must not hide that low.
+    const inside = groups.slice(index + 1).map((g) => g.entries[0]!.time).filter((t) => t < windowEnd)
+    const eatenForLow =
+      inside.length > 0 && inside.every((t) => isNearLow(t, samples, lowerLimitOn(clock.dayOf(t))))
     const alone =
-      (nextMealAt === null || nextMealAt >= windowEnd) && time - previousStart >= 2 * HOUR
+      (nextMealAt === null || nextMealAt >= windowEnd || eatenForLow) && time - previousStart >= 2 * HOUR
+    const treatedAt = treatments.find((t) => t.time > time && t.time < windowEnd)?.time ?? null
     const covered = coverageOf(samples, time - 30 * MINUTE, windowEnd) >= MIN_MEAL_COVERAGE
     const curveEnd = nextMealAt === null ? windowEnd : Math.min(windowEnd, nextMealAt)
     return [
@@ -204,8 +218,7 @@ export function findMeals(
         slow: extended || tagged || slowHours !== null,
         windowMs,
         clean: alone && covered && !hasNausea && windowEnd <= input.asOf,
-        treatedAt:
-          treatments.find((t) => t.time > time && t.time < windowEnd)?.time ?? null,
+        treatedAt: eatenForLow ? Math.min(inside[0]!, treatedAt ?? Infinity) : treatedAt,
         nextMealAt,
         hasNausea,
         bolusAt: mainBolus(manual, time),

@@ -36,6 +36,14 @@ test('stores the token of this session when the user asks for it to be remembere
   expect(await readToken(db, connection.id)).toBe(DRAFT.token)
 })
 
+test('never uses the token of the old site when saving fails halfway', async () => {
+  const failing = db.connections.hook('updating', () => { throw new Error('full') })
+  await expect(edit({ url: 'https://other.example', token: 'reader-other' })).rejects.toThrow()
+  db.connections.hook('updating').unsubscribe(failing as never)
+  expect((await db.connections.get(connection.id))?.url).toBe('https://ns.example')
+  expect(await readToken(db, connection.id)).not.toBe('reader-other')
+})
+
 test('never keeps a token for another site', async () => {
   await edit({ url: 'https://other.example' })
   expect(await readToken(db, connection.id)).toBeNull()

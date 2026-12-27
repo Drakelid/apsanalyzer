@@ -51,6 +51,8 @@ export interface RecordBatch {
   readonly records: readonly DataRecord[]
   /** Identifiers that the source has deleted. */
   readonly deleted: readonly string[]
+  /** Treatments that still exist but no longer hold anything, such as a dose edited to zero. */
+  readonly emptied?: readonly string[]
   readonly skipped: number
 }
 

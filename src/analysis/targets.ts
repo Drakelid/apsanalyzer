@@ -10,6 +10,9 @@ import type {
 /** Level 2 low, the same in every profile. */
 export const VERY_LOW = 54
 
+/** Limits for targets that the user enters, lowest and highest. */
+export const TARGET_LIMITS = { lower: [54, 120], upper: [100, 300] } as const
+
 const NO_GOALS = { inRange: null, below: null, veryLow: null, above: null, veryHigh: null } as const
 
 /** Goals from the 2019 international consensus on time in range. */

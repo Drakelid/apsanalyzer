@@ -11,6 +11,13 @@ import {
   type Rule,
   type RuleContext,
 } from './context'
+import { lowSeverity } from './lowRules'
+
+const lowsWithin = (ctx: RuleContext, meals: readonly Meal[], minutes: number): number =>
+  meals.filter((m) => {
+    const from = Math.min(m.time, m.bolusAt ?? m.time)
+    return ctx.lows.some((e) => e.start >= from && e.start <= m.time + minutes * MINUTE)
+  }).length
 
 function mealEvidence(meals: readonly Meal[]): readonly Evidence[] {
   return meals.map((m) => ({ day: m.day, start: m.time, end: m.time + m.windowMs }))
@@ -94,22 +101,31 @@ export const bolusTiming: Rule = {
     // An earlier bolus could make early lows worse when food is absorbed slowly.
     const slowness = [slowMeals, earlyLowLateHigh].some((r) => r.evaluate(ctx).kind === 'found')
     if (slowness) return { kind: 'suppressed', reason: 'slowAbsorption' }
-    const { earlyMin, minPerGroup, minDifference } = ctx.config.bolusTiming
-    const withBolus = readableMeals(ctx.meals).flatMap((meal) =>
-      meal.bolusAt === null || meal.slow
-        ? []
-        : [{ meal, early: meal.time - meal.bolusAt >= earlyMin * MINUTE }],
-    )
-    const early = withBolus.filter((m) => m.early).map((m) => m.meal)
-    const later = withBolus.filter((m) => !m.early).map((m) => m.meal)
-    if (early.length < minPerGroup || later.length < minPerGroup) {
-      return ctx.meals.some((m) => m.slow)
+    const { earlyMin, minPerGroup, minDifference, lowWithinMin } = ctx.config.bolusTiming
+    const withBolus = readableMeals(ctx.meals).filter((m) => m.bolusAt !== null)
+    const isEarly = (m: Meal): boolean => m.time - m.bolusAt! >= earlyMin * MINUTE
+    const split = (meals: readonly MealWithCurve[]): readonly (readonly MealWithCurve[])[] =>
+      [meals.filter(isEarly), meals.filter((m) => !isEarly(m))]
+    const isEnough = (groups: readonly (readonly Meal[])[]): boolean =>
+      groups.every((g) => g.length >= minPerGroup)
+    const groups = split(withBolus.filter((m) => !m.slow))
+    if (!isEnough(groups)) {
+      return isEnough(split(withBolus))
         ? { kind: 'suppressed', reason: 'slowAbsorption' }
         : { kind: 'notEnoughData', reason: 'events' }
     }
+    const [early, later] = groups as readonly [readonly MealWithCurve[], readonly MealWithCurve[]]
     const rises = (meals: readonly MealWithCurve[]): readonly number[] => meals.map((m) => m.curve.rise)
     const difference = bootstrapDifference(rises(later), rises(early), median)
     if (!excludesZero(difference) || difference.estimate > -minDifference) return { kind: 'noPattern' }
+    // Meals with a treated low have no readable curve, but they are what matters most here.
+    const whole = ctx.meals.filter((m) => m.clean && !m.slow && m.bolusAt !== null)
+    const [allEarly, allLater] = [whole.filter(isEarly), whole.filter((m) => !isEarly(m))]
+    const earlyLows = lowsWithin(ctx, allEarly, lowWithinMin)
+    const laterLows = lowsWithin(ctx, allLater, lowWithinMin)
+    if (earlyLows / allEarly.length > laterLows / allLater.length) {
+      return { kind: 'suppressed', reason: 'moreLows' }
+    }
     return found([
       createInsight(ctx, {
         ruleId: 'H3',
@@ -120,6 +136,10 @@ export const bolusTiming: Rule = {
           later: later.length,
           difference: Math.round(-difference.estimate),
           minutes: earlyMin,
+          earlyLows,
+          laterLows,
+          allEarly: allEarly.length,
+          allLater: allLater.length,
         },
         topics: ['mealTiming'],
       }),
@@ -222,9 +242,10 @@ export const earlyLowLateHigh: Rule = {
     const missing = missingData(ctx, ['glucose', 'carbs', 'insulin'])
     if (missing) return missing
     const { minCount, lowWithinMin, highFromMin, highToMin } = ctx.config.earlyLowLateHigh
-    const hits = ctx.meals.flatMap((meal) => {
-      if (meal.bolusAt === null || meal.hasNausea) return []
-      const bolusAt = meal.bolusAt
+    const bolused = ctx.meals.flatMap((meal) =>
+      meal.bolusAt === null || meal.hasNausea ? [] : [{ meal, bolusAt: meal.bolusAt }],
+    )
+    const hits = bolused.flatMap(({ meal, bolusAt }) => {
       const low = ctx.lows.find(
         (e) => e.start >= bolusAt && e.start - bolusAt <= lowWithinMin * MINUTE,
       )
@@ -234,20 +255,26 @@ export const earlyLowLateHigh: Rule = {
       const to = Math.min(meal.time + highToMin * MINUTE, meal.nextMealAt ?? Infinity)
       const upper = ctx.targetsOn(meal.day).upper
       const high = samplesBetween(ctx.samples, from, to).find((s) => s.mgdl > upper)
-      return high === undefined ? [] : [{ meal, low, high }]
+      return high === undefined ? [] : [{ meal, bolusAt, low, high }]
     })
     if (hits.length < minCount || !isCurrent(ctx, hits.map((h) => h.meal.day))) {
       return { kind: 'noPattern' }
     }
+    const { lowest, veryLowDays, safetyNotes } = lowSeverity(ctx, hits.map((h) => h.low))
     return found([
       createInsight(ctx, {
         ruleId: 'M2',
         category: 'low',
+        lowest,
+        safetyNotes,
         evidence: hits.map((h) => ({ day: h.meal.day, start: h.meal.time, end: h.high.time })),
         impactMinutes: hits.reduce((sum, h) => sum + (h.low.end - h.low.start) / MINUTE, 0),
         params: {
           count: hits.length,
-          lowAfterMin: Math.round(median(hits.map((h) => (h.low.start - h.meal.time) / MINUTE))),
+          meals: bolused.length,
+          lowest,
+          veryLowDays,
+          lowAfterMin: Math.round(median(hits.map((h) => (h.low.start - h.bolusAt) / MINUTE))),
           highAfterMin: Math.round(median(hits.map((h) => (h.high.time - h.meal.time) / MINUTE))),
         },
         topics: ['mealTiming', 'mealType', 'carbEntry'],

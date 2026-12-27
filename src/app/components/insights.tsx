@@ -1,8 +1,11 @@
 import type { InsightReport } from '../../analysis/engine'
+import type { AnalysisReport } from '../../analysis/reports'
+import { VERY_LOW } from '../../analysis/targets'
 import type { Insight } from '../../analysis/types'
 import { pathTo } from '../state/router'
 import type { Formatter } from '../text/format'
-import { CATEGORIES, DATA_TYPES, insightText, missingTypes, outcomeText, RULE_NAMES } from '../text/insights'
+import { CATEGORIES, DATA_TYPES, insightText, missingTypes, outcomeText, RULE_NAMES, safetyText } from '../text/insights'
+import { Notice } from './ui'
 
 export const CONFIDENCE = { high: 'High', medium: 'Medium' } as const
 
@@ -18,8 +21,29 @@ export function InsightCard({ insight, f }: InsightCardProps) {
       <span className={`kind ${insight.category}`}>{CATEGORIES[insight.category]}</span>
       <h3>{title}</h3>
       <p>{finding}</p>
+      {insight.safetyNotes.map((id) => <p key={id}><strong>{safetyText(id, f)}</strong></p>)}
       <p className="small muted">Confidence: {CONFIDENCE[insight.confidence]}</p>
     </a>
+  )
+}
+
+const VERY_LOW_LIMIT = 1
+
+interface VeryLowNoticeProps {
+  readonly report: AnalysisReport
+  readonly f: Formatter
+}
+
+/** Shown on screen and in the PDF. */
+export function VeryLowNotice({ report: { veryLow }, f }: VeryLowNoticeProps) {
+  if (veryLow === null || veryLow.percent <= VERY_LOW_LIMIT) return null
+  return (
+    <Notice kind="alert">
+      <p>
+        {veryLow.percent.toFixed(1)}% of the time{veryLow.isLatest && ' in the last 14 days of the period'} was
+        below {f.glucose(VERY_LOW)}. The recommended limit is {VERY_LOW_LIMIT}%. Contact your care team about it.
+      </p>
+    </Notice>
   )
 }
 

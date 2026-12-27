@@ -115,6 +115,8 @@ const MODES: Readonly<Record<string, LoopMode>> = {
   RESUME: 'closed',
   CLOSED_LOOP_LGS: 'lowSuspendOnly',
   OPEN_LOOP: 'open',
+  DISCONNECTED_PUMP: 'noInsulin',
+  SUSPENDED_BY_PUMP: 'noInsulin',
 }
 
 function mapLoopMode(base: Base, t: Treatment): TreatmentRecord {
@@ -404,11 +406,15 @@ function mapDocument(connectionId: string, collection: Collection, raw: unknown)
   }
 }
 
-function deletedKey(connectionId: string, raw: unknown): string | null {
+interface Identity {
+  readonly id: string | null
+  readonly isDeleted: boolean
+}
+
+function identify(raw: unknown): Identity {
   const parsed = treatmentSchema.pick({ identifier: true, _id: true, isValid: true }).safeParse(raw)
-  if (!parsed.success || parsed.data.isValid !== false) return null
-  const id = documentId(parsed.data)
-  return id === null ? null : recordKey(connectionId, id)
+  if (!parsed.success) return { id: null, isDeleted: false }
+  return { id: documentId(parsed.data), isDeleted: parsed.data.isValid === false }
 }
 
 export function mapDocuments(
@@ -418,16 +424,21 @@ export function mapDocuments(
 ): RecordBatch {
   const records: DataRecord[] = []
   const deleted: string[] = []
-  let skipped = 0
+  const emptied: string[] = []
+  // A search by two dates can return the same document twice.
+  const skipped = new Set<unknown>()
   for (const raw of documents) {
-    const removed = deletedKey(connectionId, raw)
-    if (removed !== null) {
-      deleted.push(...documentKeys(removed))
+    const { id, isDeleted } = identify(raw)
+    if (isDeleted && id !== null) {
+      deleted.push(...documentKeys(recordKey(connectionId, id)))
       continue
     }
     const mapped = mapDocument(connectionId, collection, raw)
-    if (mapped === 'invalid') skipped++
+    if (mapped === 'invalid') skipped.add(id ?? raw)
     else if (mapped !== 'ignored') records.push(...mapped)
+    else if (collection === 'treatments' && id !== null) {
+      emptied.push(...documentKeys(recordKey(connectionId, id)))
+    }
   }
-  return { records, deleted, skipped }
+  return { records, deleted, emptied, skipped: skipped.size }
 }

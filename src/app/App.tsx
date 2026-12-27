@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { HOUR, MINUTE } from '../analysis/types'
+import { DEMO_CONNECTION_ID } from '../data/connections'
 import { PeriodProvider } from './components/period'
 import { UpdatePrompt } from './components/UpdatePrompt'
 import { Compare } from './screens/Compare'
@@ -16,7 +17,7 @@ import { PrintScreen } from './screens/PrintScreen'
 import { Reports } from './screens/Reports'
 import { Settings } from './screens/Settings'
 import { PREGNANCY_MODE } from './state/config'
-import { db, PreferencesContext, useLatestReading, useStoredPreferences } from './state/database'
+import { db, PreferencesContext, useConnections, useLatestReading, useStoredPreferences } from './state/database'
 import { pathTo, useRoute, useScreenFocus } from './state/router'
 import { useAutoSync, useSyncStatus } from './state/sync'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -71,6 +72,7 @@ function useNow(): number {
 /** The age of the newest data is on every screen, so that old data never looks current. */
 function StatusLine() {
   const latest = useLatestReading()
+  const isDemo = useConnections()?.some((c) => c.id === DEMO_CONNECTION_ID) ?? false
   const now = useNow()
   const { progress } = useSyncStatus()
   const shares = Object.values(progress)
@@ -79,6 +81,7 @@ function StatusLine() {
     <div className="status-line">
       <strong>APS Analyzer</strong>
       <span>
+        {isDemo && <><strong>Made-up demo data</strong>, </>}
         {shares.length > 0 && <>Syncing {Math.round(Math.min(...shares) * 100)}%, </>}
         {latest === undefined ? '' : latest === null ? 'no glucose data' : (
           <span className={isOld ? 'status-old' : undefined}>newest glucose {formatAge(latest, now)}</span>

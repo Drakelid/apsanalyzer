@@ -40,6 +40,8 @@ function ExistingConnection({ connection }: { readonly connection: Connection })
   const canSync = connection.connectorId !== 'file' && !connection.isDraft
   const togglePause = async (): Promise<void> => {
     await db.connections.update(connection.id, { isPaused: !connection.isPaused })
+    // A paused connection comes last when the main source is chosen.
+    dataChanged()
     if (connection.isPaused) void syncNow({ ...connection, isPaused: false })
   }
   const remove = async (keepData: boolean): Promise<void> => {
@@ -127,6 +129,14 @@ function SaveButtons({ passed, hasOldData, isBusy, onSave }: SaveButtonsProps) {
           {passed ? 'Save and sync' : 'Save without syncing'}
         </button>
       </div>
+    )
+  }
+  if (!passed) {
+    return (
+      <p>
+        Nothing has been changed. This connection holds data from another address, so the new address
+        can only be saved when the test passes.
+      </p>
     )
   }
   return (

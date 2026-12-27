@@ -1,52 +1,13 @@
-import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { extname, join, normalize, sep } from 'node:path'
+import { join } from 'node:path'
 import { expect, test as base } from '@playwright/test'
 import { startDemo } from './helpers'
+import { serveBuild, type Site } from './site'
 
-const BUILD = join(import.meta.dirname, '..', 'dist')
-const TYPES: Readonly<Record<string, string>> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json',
-}
-
-interface Site {
-  readonly address: string
-  /** From now on, the site has a newer version of the app. */
-  readonly publish: () => void
-}
-
-/** Serves the build from an address of its own, so that a new version does not disturb other tests. */
 const test = base.extend<{ site: Site }>({
   site: async ({}, use) => {
-    let version = 1
-    const server = createServer((request, response) => {
-      const path = new URL(request.url ?? '/', 'http://localhost').pathname
-      const file = normalize(join(BUILD, path === '/' ? 'index.html' : path))
-      if (!file.startsWith(BUILD + sep)) {
-        response.writeHead(404).end()
-        return
-      }
-      readFile(file).then(
-        (body) => {
-          response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'text/plain', 'cache-control': 'no-cache' })
-          response.end(path === '/sw.js' ? `${body.toString()}\n// version ${version}` : body)
-        },
-        () => response.writeHead(404).end(),
-      )
-    })
-    await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve))
-    await use({
-      address: `http://localhost:${(server.address() as AddressInfo).port}`,
-      publish: () => { version++ },
-    })
-    server.closeAllConnections()
-    await new Promise((resolve) => server.close(resolve))
+    const site = await serveBuild(join(import.meta.dirname, '..', 'dist'))
+    await use(site)
+    await site.close()
   },
   baseURL: async ({ site }, use) => use(site.address),
 })
@@ -92,9 +53,11 @@ test('looks for a new version when the app comes back to the front', async ({ pa
   site.publish()
   const comeBack = (): Promise<void> =>
     page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  const before = site.versionChecks()
   await comeBack()
-  await expect(page.getByText('A new version of the app is ready.')).toHaveCount(0)
   await page.clock.fastForward('02:00:00')
   await comeBack()
   await expect(page.getByText('A new version of the app is ready.')).toBeVisible()
+  // The first return came too soon after the start to ask the site again.
+  expect(site.versionChecks() - before).toBe(1)
 })

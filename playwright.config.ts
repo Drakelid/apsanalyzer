@@ -16,6 +16,7 @@ export default defineConfig({
     timezoneId: 'Europe/Oslo',
     trace: 'retain-on-failure',
   },
+  globalSetup: './e2e/buildPregnancy.ts',
   webServer: {
     command: `pnpm exec vite build && pnpm exec vite preview --port ${PORT} --strictPort`,
     port: PORT,

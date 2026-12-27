@@ -1,5 +1,6 @@
 import type { AnalysisReport } from '../../analysis/reports'
 import { createClock, dayToIso } from '../../analysis/time'
+import { partsOfDay } from '../../analysis/engine'
 import type { Evidence, Insight } from '../../analysis/types'
 import { AgpChart } from '../charts/AgpChart'
 import { DayTile } from '../charts/DayTiles'
@@ -7,10 +8,10 @@ import { CONFIDENCE } from '../components/insights'
 import { usePeriod } from '../components/period'
 import { LoadFailed, Loading, Notice, Screen, Section } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
-import { db, isDismissed, useDismissals, useFormatter } from '../state/database'
+import { db, dismissalOf, isDismissed, useDismissals, useFormatter } from '../state/database'
 import { navigate, pathTo } from '../state/router'
 import { formatClock, formatDay, formatDuration, formatPercent, type Formatter } from '../text/format'
-import { CATEGORIES, CAVEATS, factorText, insightText, TOPICS } from '../text/insights'
+import { CATEGORIES, CAVEATS, factorText, insightText, outcomeText, RULE_NAMES, safetyText, TOPICS } from '../text/insights'
 
 interface InsightScreenProps {
   readonly insightKey: string
@@ -29,16 +30,33 @@ export function InsightScreen({ insightKey }: InsightScreenProps) {
       {state.status === 'loading' && <Loading />}
       {state.status === 'failed' && <LoadFailed />}
       {reply !== null && (insight === undefined
-        ? <NotFound />
+        ? <NotFound insightKey={insightKey} report={reply.report} />
         : <InsightDetail insight={insight} report={reply.report} minuteOf={createClock(reply.offsets).minuteOf} f={f} />)}
     </Screen>
   )
 }
 
-function NotFound() {
+interface NotFoundProps {
+  readonly insightKey: string
+  readonly report: AnalysisReport
+}
+
+/** A pattern can be gone, or the check could not be made. The two must not look the same. */
+function NotFound({ insightKey, report }: NotFoundProps) {
+  const result = report.insights.results.find((r) => r.ruleId === insightKey.split('-')[0])
+  const kind = result?.outcome.kind
   return (
     <>
-      <p>This pattern is not present in the period you have chosen.</p>
+      <p>
+        {kind === 'found'
+          ? 'This entry has changed. The overview shows what was found now.'
+          : kind === 'noPattern'
+            ? 'This pattern was not found in the period you have chosen.'
+            : 'It is not known whether this pattern is present in the period you have chosen.'}
+      </p>
+      {result !== undefined && result.outcome.kind !== 'found' && (
+        <p>{RULE_NAMES[result.ruleId]}: {outcomeText(result.outcome)}.</p>
+      )}
       <p><a href="#/">Back to the overview</a></p>
     </>
   )
@@ -54,15 +72,16 @@ interface InsightDetailProps {
 function InsightDetail({ insight, report, minuteOf, f }: InsightDetailProps) {
   const { finding } = insightText(insight, f)
   const agp = report.agp[report.agp.length - 1]
-  const { blockStartMin: from, blockEndMin: to } = insight
+  const parts = partsOfDay(insight)
   const days = new Set(insight.evidence.map((e) => e.day))
   const tiles = report.days.filter((d) => days.has(d.day)).slice(-14)
   return (
     <>
       <p>{finding}</p>
-      {agp !== undefined && from !== null && to !== null && agp.agp.status !== 'tooLittle' && (
+      {insight.safetyNotes.map((id) => <Notice key={id} kind="alert"><p>{safetyText(id, f)}</p></Notice>)}
+      {agp !== undefined && parts.length > 0 && agp.agp.status !== 'tooLittle' && (
         <Section title="At this time of day">
-          <AgpChart agp={agp.agp} targets={agp.targets} f={f} highlight={[[from, to]]} />
+          <AgpChart agp={agp.agp} targets={agp.targets} f={f} highlight={parts.map((p) => [p.from, p.to] as const)} />
         </Section>
       )}
       {insight.ruleId === 'M1' && insight.params.alreadyLonger !== true && (
@@ -138,9 +157,7 @@ function DismissButtons({ insight }: { readonly insight: Insight }) {
   // Falling insulin needs in pregnancy can be acknowledged, but not hidden.
   if (insight.category === 'urgent') return null
   const dismiss = async (notUseful: boolean): Promise<void> => {
-    await db.dismissals.put({
-      key: insight.key, dismissedAt: Date.now(), impactMinutes: insight.impactMinutes, notUseful,
-    })
+    await db.dismissals.put(dismissalOf(insight, notUseful, Date.now()))
     navigate('')
   }
   if (isDismissed(insight, dismissals ?? [], Date.now())) {

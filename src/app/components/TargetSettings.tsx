@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { TARGETS } from '../../analysis/targets'
+import { TARGET_LIMITS, TARGETS } from '../../analysis/targets'
 import { dayFromIso, dayToIso } from '../../analysis/time'
 import type { TargetKind, TargetProfile } from '../../analysis/types'
 import type { StoredTarget } from '../../data/db'
@@ -15,17 +15,18 @@ import { Field, Section, Select } from './ui'
 type Choice = Extract<TargetKind, 'general' | 'highRisk' | 'custom'>
 
 const CHOICES: readonly Choice[] = ['general', 'highRisk', 'custom']
-const LOWER_LIMITS = [54, 120] as const
-const UPPER_LIMITS = [100, 300] as const
 const VERY_HIGH_ABOVE = 250
 
 /** One mg/dL of tolerance, because 6.7 and 16.7 mmol/L convert to slightly more than 120 and 300. */
 const isWithin = (value: number, [least, most]: readonly [number, number]): boolean =>
   value >= least - 1 && value <= most + 1
 
+const clamp = (value: number, [least, most]: readonly [number, number]): number =>
+  Math.min(most, Math.max(least, value))
+
 /** Returns null when the limits make no sense. Goals can be left empty. */
 function customTargets(lower: number, upper: number, inRange: string, below: string): TargetProfile | null {
-  const isValid = isWithin(lower, LOWER_LIMITS) && isWithin(upper, UPPER_LIMITS) && lower < upper
+  const isValid = isWithin(lower, TARGET_LIMITS.lower) && isWithin(upper, TARGET_LIMITS.upper) && lower < upper
   const goal = (text: string): number | null | undefined => {
     if (text.trim() === '') return null
     const value = Number(text)
@@ -36,8 +37,8 @@ function customTargets(lower: number, upper: number, inRange: string, below: str
   if (!isValid || inRangeGoal === undefined || belowGoal === undefined) return null
   return {
     kind: 'custom',
-    lower: Math.max(lower, LOWER_LIMITS[0]),
-    upper,
+    lower: clamp(lower, TARGET_LIMITS.lower),
+    upper: clamp(upper, TARGET_LIMITS.upper),
     veryHigh: upper < VERY_HIGH_ABOVE ? VERY_HIGH_ABOVE : null,
     goals: { inRange: inRangeGoal, below: belowGoal, veryLow: 1, above: null, veryHigh: null },
   }

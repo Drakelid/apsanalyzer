@@ -59,7 +59,7 @@ describe('analyze', () => {
   test('counts very low glucose over the whole period, also when the targets change', () => {
     const targets = [{ startDay: FIRST_DAY + 13, endDay: null, targets: TARGETS.highRisk }]
     const data = input(14, { targets, glucose: glucose(14, (day) => (day < 7 ? 50 : 120)) })
-    expect(analyze(data).veryLow).toBeCloseTo(50, 5)
+    expect(analyze(data).veryLow?.percent).toBeCloseTo(50, 5)
   })
 
   test('describes meals by period and never mixes slow and ordinary ones', () => {

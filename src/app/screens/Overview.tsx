@@ -1,9 +1,10 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { DEFAULT_CONFIG } from '../../analysis/rules/config'
 import type { AnalysisReport } from '../../analysis/reports'
 import { weekdayOf } from '../../analysis/time'
 import type { DayNumber } from '../../analysis/types'
 import { DAY } from '../../analysis/types'
-import { CheckList, InsightCard } from '../components/insights'
+import { CheckList, InsightCard, VeryLowNotice } from '../components/insights'
 import { PeriodPicker, usePeriod } from '../components/period'
 import { DataQuality, RangeChange, StatList } from '../components/stats'
 import { LoadFailed, Loading, NoData, Notice, Screen, Section } from '../components/ui'
@@ -13,6 +14,7 @@ import { useAnalysis } from '../state/analysis'
 import { PREGNANCY_MODE } from '../state/config'
 import {
   changePreferences,
+  db,
   isDismissed,
   useConnections,
   useDismissals,
@@ -22,8 +24,8 @@ import {
 import type { ReportReply } from '../state/protocol'
 import { pathTo } from '../state/router'
 import { useSyncStatus } from '../state/sync'
-import { formatPercent, formatPeriod, signed, type Formatter } from '../text/format'
-import { CAVEATS, insightText } from '../text/insights'
+import { formatDay, formatPercent, formatPeriod, plural, signed, type Formatter } from '../text/format'
+import { CAVEATS, ILLNESS_ADVICE, insightText, nothingFoundText } from '../text/insights'
 import { targetRange } from '../text/targets'
 
 const BACKUP_DAYS = 60
@@ -42,8 +44,6 @@ export function Overview() {
   )
 }
 
-const VERY_LOW_LIMIT = 1
-
 function OverviewContent({ reply, f }: { readonly reply: ReportReply; readonly f: Formatter }) {
   const { report } = reply
   return (
@@ -52,14 +52,8 @@ function OverviewContent({ reply, f }: { readonly reply: ReportReply; readonly f
       {PREGNANCY_MODE && <AfterBirthReminder />}
       {PREGNANCY_MODE && <InsulinCheckNotice report={report.insights} />}
       <ConnectionNotice />
-      {report.veryLow !== null && report.veryLow > VERY_LOW_LIMIT && (
-        <Notice kind="alert">
-          <p>
-            You spent {report.veryLow.toFixed(1)}% of the time below {f.glucose(54)}. The recommended limit
-            is {VERY_LOW_LIMIT}%. Contact your care team about it.
-          </p>
-        </Notice>
-      )}
+      <VeryLowNotice report={report} f={f} />
+      <IllnessNotice />
       <Figures reply={reply} f={f} />
     </>
   )
@@ -140,6 +134,7 @@ function InsightList({ report, f }: ReportProps) {
   const all = report.insights.insights.filter((i) => i.category !== 'urgent')
   const open = all.filter((i) => !isDismissed(i, dismissals, now))
   const shown = open.slice(0, DEFAULT_CONFIG.maxShown)
+  const more = open.slice(DEFAULT_CONFIG.maxShown)
   const hidden = all.length - open.length
   return (
     <Section title="What stands out">
@@ -147,9 +142,17 @@ function InsightList({ report, f }: ReportProps) {
       <div>
         {shown.map((insight) => <InsightCard key={insight.key} insight={insight} f={f} />)}
       </div>
-      {all.length === 0 && <p>No repeated pattern stands out among the checks that could be made.</p>}
-      {open.length > shown.length && (
-        <p className="small muted">{open.length - shown.length} less important not shown.</p>
+      {all.length === 0 && <p>{nothingFoundText(report.insights.results)}</p>}
+      {more.length > 0 && (
+        <details>
+          <summary>{more.length} more</summary>
+          {more.map((insight) => <InsightCard key={insight.key} insight={insight} f={f} />)}
+        </details>
+      )}
+      {report.ignoredLows > 0 && (
+        <p className="small muted">
+          {plural(report.ignoredLows, 'low')} left out by you in these 14 days. <a href={pathTo('reports', 'episodes')}>See all lows</a>
+        </p>
       )}
       {hidden > 0 && (
         <p className="small muted">
@@ -158,6 +161,22 @@ function InsightList({ report, f }: ReportProps) {
       )}
       <CheckList report={report.insights} />
     </Section>
+  )
+}
+
+/** An entry that was never ended would quietly stop the insights. */
+function IllnessNotice() {
+  const contexts = useLiveQuery(() => db.contexts.toArray(), [])
+  const open = contexts?.find((c) => c.kind === 'illness' && c.endDay === null)
+  if (open === undefined) return null
+  return (
+    <Notice>
+      <p>
+        You have marked that you are ill since {formatDay(open.startDay)}. These days are left out of the insights
+        until you end it. <a href={pathTo('context')}>Go to Health context</a>
+      </p>
+      <p>{ILLNESS_ADVICE}</p>
+    </Notice>
   )
 }
 

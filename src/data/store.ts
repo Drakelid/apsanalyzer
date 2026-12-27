@@ -20,7 +20,7 @@ import {
 const utcDay = (time: number): number => Math.floor(time / DAY)
 const rowId = (connectionId: string, day: number): string => `${connectionId}|${day}`
 
-function rowsOf<T>(
+export function rowsOf<T>(
   table: Table<DayRow<T>, string>,
   connectionId: string,
   fromDay = -Infinity,
@@ -100,20 +100,22 @@ const connectionOf = (key: string): string => key.slice(0, key.indexOf('|'))
 export async function storeBatch(db: AppDatabase, batch: RecordBatch): Promise<void> {
   const byConnection = groupBy(batch.records, (r) => r.connectionId)
   const deletedBy = groupBy(batch.deleted, connectionOf)
-  for (const connectionId of new Set([...byConnection.keys(), ...deletedBy.keys()])) {
+  const emptiedBy = groupBy(batch.emptied ?? [], connectionOf)
+  for (const connectionId of new Set([...byConnection.keys(), ...deletedBy.keys(), ...emptiedBy.keys()])) {
     const records = byConnection.get(connectionId) ?? []
     const removed = new Set(deletedBy.get(connectionId))
     const common = { connectionId, removed }
     const hasDeleted = removed.size > 0
     const treatments = records.filter(isTreatment)
+    const emptied = emptiedBy.get(connectionId) ?? []
     await changeRows(db.glucose, { ...common, records: records.filter(isGlucose), searchAll: hasDeleted })
     await changeRows(db.status, { ...common, records: records.filter(isStatus), searchAll: hasDeleted })
     await changeRows(db.treatments, {
       ...common,
       // An edited document can have lost its insulin or its carbs, so all of its old records go.
-      removed: new Set([...removed, ...treatments.flatMap((r) => documentKeys(r.key))]),
+      removed: new Set([...removed, ...emptied, ...treatments.flatMap((r) => documentKeys(r.key))]),
       records: treatments,
-      searchAll: hasDeleted || treatments.length > 0,
+      searchAll: hasDeleted || emptied.length > 0 || treatments.length > 0,
     })
     await db.profiles.bulkPut(records.filter(isProfile))
     await db.profiles.bulkDelete([...removed])

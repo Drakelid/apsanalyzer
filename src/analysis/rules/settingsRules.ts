@@ -8,6 +8,7 @@ import {
   type Metrics,
 } from '../metrics'
 import { bootstrapDifference, bootstrapMean, excludesZero, mean, median, type Interval } from '../stats'
+import { findEpisodes } from '../episodes'
 import { lastIndexAtOrBefore, lastDays } from '../time'
 import {
   DAY,
@@ -15,7 +16,7 @@ import {
   MINUTE,
   type DayNumber,
   type Evidence,
-  type LoopMode,
+  type Insight,
   type RuleOutcome,
 } from '../types'
 import {
@@ -27,30 +28,17 @@ import {
   found,
   isCurrent,
   isFasting,
+  joinParts,
   mergeBlocks,
   missingData,
+  recordsCarbs,
   windowDays,
   type Rule,
   type RuleContext,
 } from './context'
+import { isLoopActive, modeCaveats, noInsulinBetween } from './loopMode'
 
 const STEP = 5 * MINUTE
-
-/** The loop mode at a time. Null when nothing is recorded. */
-export function loopModeAt(ctx: RuleContext, time: number): LoopMode | null {
-  const { loopModes } = ctx.input
-  const index = lastIndexAtOrBefore(loopModes, time, (m) => m.start)
-  const segment = loopModes[index]
-  if (segment === undefined) return null
-  if (segment.end === null || time < segment.end) return segment.mode
-  // When a limited mode, such as a one-hour disconnect, has run out, the last lasting one applies.
-  return loopModes.slice(0, index).findLast((m) => m.end === null)?.mode ?? 'closed'
-}
-
-function isLoopActive(ctx: RuleContext, time: number): boolean {
-  const mode = loopModeAt(ctx, time)
-  return mode === null || mode === 'closed'
-}
 
 /** In pregnancy, needs move on so quickly that only days with the current profile are used. */
 function settingsDays(ctx: RuleContext): readonly DayNumber[] {
@@ -63,9 +51,11 @@ interface FastingBlock extends Evidence {
   readonly scheduled: number
   readonly delivered: number
   readonly glucoseChange: number
+  readonly typical: number
 }
 
 function fastingBlock(ctx: RuleContext, day: DayNumber, from: number, to: number): FastingBlock | null {
+  if (!recordsCarbs(ctx, to)) return null
   const steps: number[] = []
   for (let t = from; t < to; t += STEP) {
     if (isFasting(ctx, t) && isLoopActive(ctx, t)) steps.push(t)
@@ -89,26 +79,78 @@ function fastingBlock(ctx: RuleContext, day: DayNumber, from: number, to: number
     delivered,
     difference: (delivered - scheduled) / scheduled,
     glucoseChange: glucose[glucose.length - 1]!.mgdl - glucose[0]!.mgdl,
+    typical: median(glucose.map((s) => s.mgdl)),
   }
+}
+
+/** More insulin while high, or less while low, is the loop correcting and says little about basal. */
+function isCorrecting(ctx: RuleContext, direction: 'more' | 'less', typical: number): boolean {
+  const { lower, upper } = ctx.targetsOn(ctx.window.endDay)
+  return direction === 'more' ? typical > upper : typical < lower
+}
+
+interface CompensatingGroup {
+  readonly block: { readonly from: number; readonly to: number }
+  readonly items: readonly FastingBlock[]
+}
+
+function compensatingInsight(
+  ctx: RuleContext,
+  direction: 'more' | 'less',
+  { block, items }: CompensatingGroup,
+  judged: readonly FastingBlock[],
+): Insight {
+  const start = new Set(items.map((b) => b.start))
+  const typical = median(items.map((b) => b.typical))
+  // Days are counted over all the joined blocks, each of them once.
+  const isWithin = (b: FastingBlock): boolean => {
+    const minute = ctx.clock.minuteOf(b.start)
+    return minute >= block.from && minute < block.to
+  }
+  return createInsight(ctx, {
+    key: `B1-${block.from}-${direction}`,
+    ruleId: 'B1',
+    category: 'settings',
+    blockStartMin: block.from,
+    blockEndMin: block.to,
+    evidence: items.map(({ day, start: from, end }) => ({ day, start: from, end })),
+    params: {
+      direction,
+      days: new Set(items.map((b) => b.day)).size,
+      eligible: new Set(judged.filter((b) => start.has(b.start) || isWithin(b)).map((b) => b.day)).size,
+      percent: Math.round(Math.abs(median(items.map((b) => b.difference))) * 100),
+      isFlat: Math.abs(median(items.map((b) => b.glucoseChange))) < 20,
+      typical: Math.round(typical),
+    },
+    topics: ['basal'],
+    caveats: [
+      'hiddenSettings',
+      ...(isCorrecting(ctx, direction, typical) ? (['loopCorrecting'] as const) : []),
+      ...modeCaveats(ctx),
+    ],
+  })
 }
 
 export const loopCompensating: Rule = {
   id: 'B1',
   category: 'settings',
   evaluate: (ctx) => {
-    const missing = missingData(ctx, ['glucose', 'insulin', 'profiles', 'loop'])
+    const missing = missingData(ctx, ['glucose', 'insulin', 'profiles', 'loop', 'carbs'])
     if (missing) return missing
     const { minDifference, minShare, minEligibleDays } = ctx.config.basal
-    let hasEligible = false
-    const matches = BLOCKS.flatMap((block) => {
-      const eligible = settingsDays(ctx).flatMap((day) => {
+    const blocks = BLOCKS.map((block) => ({
+      block,
+      eligible: settingsDays(ctx).flatMap((day) => {
         const { start, end } = blockTimes(ctx, day, block)
         if (end > ctx.input.asOf || !blockCovered(ctx, start, end)) return []
         const result = fastingBlock(ctx, day, start, end)
         return result === null ? [] : [result]
-      })
+      }),
+    }))
+    const unseen = blocks.filter((b) => b.eligible.length < minEligibleDays).map((b) => b.block)
+    if (unseen.length === BLOCKS.length) return { kind: 'notEnoughData', reason: 'events' }
+    const matches = blocks.flatMap(({ block, eligible }) => {
       if (eligible.length < minEligibleDays) return []
-      hasEligible = true
       const more = eligible.filter((b) => b.difference >= minDifference)
       const less = eligible.filter((b) => b.difference <= -minDifference)
       const main = more.length >= less.length ? more : less
@@ -117,28 +159,14 @@ export const loopCompensating: Rule = {
         ? [{ block, items: main, direction: main === more ? ('more' as const) : ('less' as const) }]
         : []
     })
-    if (!hasEligible) return { kind: 'notEnoughData', reason: 'events' }
+    const judged = blocks.flatMap((b) => b.eligible)
     return found(
       (['more', 'less'] as const).flatMap((direction) =>
-        mergeBlocks(matches.filter((m) => m.direction === direction)).map(({ block, items }) =>
-          createInsight(ctx, {
-            key: `B1-${block.from}-${direction}`,
-            ruleId: 'B1',
-            category: 'settings',
-            blockStartMin: block.from,
-            blockEndMin: block.to,
-            evidence: items.map(({ day, start, end }) => ({ day, start, end })),
-            params: {
-              direction,
-              days: new Set(items.map((b) => b.day)).size,
-              percent: Math.round(Math.abs(median(items.map((b) => b.difference))) * 100),
-              isFlat: Math.abs(median(items.map((b) => b.glucoseChange))) < 20,
-            },
-            topics: ['basal'],
-            caveats: ['hiddenSettings'],
-          }),
+        mergeBlocks(matches.filter((m) => m.direction === direction)).map((group) =>
+          compensatingInsight(ctx, direction, group, judged),
         ),
       ),
+      joinParts(unseen),
     )
   },
 }
@@ -154,13 +182,16 @@ export const overnightDrift: Rule = {
     const { minDrift, minShare, minEligibleDays } = ctx.config.overnight
     const nights = settingsDays(ctx).flatMap((day) => {
       const start = ctx.clock.dayStart(day)
-      const end = start + NIGHT_HOURS * HOUR
-      if (end > ctx.input.asOf || !blockCovered(ctx, start, end)) return []
-      const steps = Array.from({ length: NIGHT_HOURS * 4 }, (_, i) => start + i * 15 * MINUTE)
+      const end = ctx.clock.timeAt(day, NIGHT_HOURS * 60)
+      if (end > ctx.input.asOf || !blockCovered(ctx, start, end) || !recordsCarbs(ctx, end)) return []
+      const steps = Array.from({ length: (end - start) / (15 * MINUTE) }, (_, i) => start + i * 15 * MINUTE)
       if (!steps.every((t) => isFasting(ctx, t) && isLoopActive(ctx, t))) return []
       const first = samplesBetween(ctx.samples, start, start + 30 * MINUTE).map((s) => s.mgdl)
       const last = samplesBetween(ctx.samples, end - 30 * MINUTE, end).map((s) => s.mgdl)
       if (first.length === 0 || last.length === 0) return []
+      // From outside the range, the change is mostly the loop bringing glucose back.
+      const { lower, upper } = ctx.targetsOn(day)
+      if (median(first) > upper || median(first) < lower) return []
       return [{ day, start, end, drift: median(last) - median(first) }]
     })
     if (nights.length < minEligibleDays) return { kind: 'notEnoughData', reason: 'events' }
@@ -184,7 +215,7 @@ export const overnightDrift: Rule = {
           drift: Math.round(Math.abs(median(main.map((n) => n.drift)))),
         },
         topics: ['basal', 'mealType'],
-        caveats: ['hiddenSettings'],
+        caveats: ['hiddenSettings', ...modeCaveats(ctx)],
       }),
     ])
   },
@@ -378,7 +409,9 @@ export const profileChangeEffect: Rule = {
     const change = ctx.lastProfileChange
     if (change === null) return { kind: 'noPattern' }
     // The day of the change belongs to neither side.
-    const before = usableDays(ctx, change.day - maxDays, change.day - 1)
+    // Days before an even earlier change were lived with other settings again.
+    const from = Math.max(change.day - maxDays, (ctx.earlierChangeDay ?? -Infinity) + 1)
+    const before = usableDays(ctx, from, change.day - 1)
     const after = usableDays(ctx, change.day + 1, Math.min(change.day + maxDays, ctx.window.endDay))
     if (before.length < needed || after.length < needed) {
       return { kind: 'notEnoughData', reason: 'days' }
@@ -407,6 +440,8 @@ export const profileChangeEffect: Rule = {
           inRangeClear: excludesZero(inRange),
           below: below.estimate,
           belowClear: excludesZero(below),
+          belowBefore: mean(before.map((d) => d.metrics.below)),
+          belowAfter: mean(after.map((d) => d.metrics.below)),
           mean: average.estimate,
           meanClear: excludesZero(average),
         },
@@ -445,7 +480,8 @@ export function loopUptime(ctx: RuleContext): LoopUptime | null {
     const last = loopStatus[lastIndexAtOrBefore(loopStatus, t + STATUS_STEP, (s) => s.time)]
     if (last !== undefined && last.time > t - MINUTE && isLoopActive(ctx, t)) good++
   }
-  const times = [...loopStatus.map((s) => s.time).filter((t) => t >= from && t <= to), to]
+  // The start counts as well, because status can have stopped before the window began.
+  const times = [from, ...loopStatus.map((s) => s.time).filter((t) => t >= from && t <= to), to]
   const gaps = times.slice(1).flatMap((time, i) => {
     const start = times[i]!
     const isGap = time - start >= ctx.config.loop.gapMin * MINUTE
@@ -454,28 +490,71 @@ export function loopUptime(ctx: RuleContext): LoopUptime | null {
   return { share: good / steps, gaps }
 }
 
+/** Whether insulin may have been missing for hours, which matters more than the uptime itself. */
+function wasWithoutInsulin(ctx: RuleContext, gaps: readonly Evidence[], stopped: readonly Evidence[]): boolean {
+  const { longMin } = ctx.config.noInsulin
+  const isLong = ({ start, end }: Evidence): boolean => end - start >= longMin * MINUTE
+  const wentVeryHigh = ({ start, end }: Evidence): boolean =>
+    samplesBetween(ctx.samples, start, end + longMin * MINUTE).some((s) => s.mgdl > ctx.config.veryHigh.mgdl)
+  return stopped.some(isLong) || gaps.some((g) => isLong(g) && wentVeryHigh(g))
+}
+
 export const loopInterrupted: Rule = {
   id: 'O1',
   category: 'loop',
   evaluate: (ctx) => {
     const uptime = loopUptime(ctx)
-    if (uptime === null) return { kind: 'notEnoughData', reason: 'loop' }
     const { minUptime, minGaps } = ctx.config.loop
-    if (uptime.share >= minUptime && uptime.gaps.length < minGaps) return { kind: 'noPattern' }
+    const from = ctx.clock.dayStart(ctx.window.startDay)
+    const to = Math.min(ctx.clock.dayStart(ctx.window.endDay + 1), ctx.input.asOf)
+    const stopped = noInsulinBetween(ctx, from, to).map((s) => ({ ...s, day: ctx.clock.dayOf(s.start) }))
+    const gaps = uptime?.gaps ?? []
+    // A stopped pump is worth reporting even when too little is known to judge the uptime.
+    const isRisky = wasWithoutInsulin(ctx, gaps, stopped)
+    if (uptime === null && !isRisky) return { kind: 'notEnoughData', reason: 'loop' }
+    if (uptime !== null && uptime.share >= minUptime && gaps.length < minGaps && !isRisky) return { kind: 'noPattern' }
+    const hoursOf = (list: readonly Evidence[]): number =>
+      Math.max(0, ...list.map((g) => (g.end - g.start) / HOUR))
     return found([
       createInsight(ctx, {
         ruleId: 'O1',
         category: 'loop',
-        evidence: uptime.gaps,
+        evidence: [...gaps, ...stopped].sort((a, b) => a.start - b.start),
+        safetyNotes: isRisky ? ['ketones'] : [],
         params: {
-          percent: Math.round(uptime.share * 100),
-          gaps: uptime.gaps.length,
-          longestHours: Math.max(0, ...uptime.gaps.map((g) => (g.end - g.start) / HOUR)),
+          percent: uptime === null ? null : Math.round(uptime.share * 100),
+          gaps: gaps.length,
+          longestHours: hoursOf(gaps),
+          stoppedHours: hoursOf(stopped),
+          isStopped: hoursOf(stopped) * 60 >= ctx.config.noInsulin.longMin,
         },
-        topics: ['loopConnection'],
+        topics: isRisky ? ['loopConnection', 'insulinDelivery'] : ['loopConnection'],
+        caveats: modeCaveats(ctx),
       }),
     ])
   },
+}
+
+/** Better time in range is only good news when lows did not become more frequent or deeper. */
+function lowsAreFine(ctx: RuleContext, previous: readonly DayMetrics[], recent: readonly DayMetrics[]): boolean {
+  const { goals } = ctx.targetsOn(ctx.window.endDay)
+  const average = (days: readonly DayMetrics[], key: 'below' | 'veryLow'): number =>
+    mean(days.map((d) => d.metrics[key]))
+  const lowsPerDay = (days: readonly DayMetrics[]): number => {
+    const from = ctx.clock.dayStart(days[0]!.day)
+    const to = ctx.clock.dayStart(days[days.length - 1]!.day + 1)
+    const counted = new Set(days.map((d) => d.day))
+    const lows = findEpisodes(samplesBetween(ctx.samples, from, to), 'low', ctx.targetsOn)
+    return lows.filter((e) => counted.has(e.day)).length / days.length
+  }
+  const isWorse =
+    average(recent, 'below') > average(previous, 'below') ||
+    average(recent, 'veryLow') > average(previous, 'veryLow') ||
+    lowsPerDay(recent) > lowsPerDay(previous)
+  const meetsGoals =
+    average(recent, 'below') <= (goals.below ?? Infinity) &&
+    average(recent, 'veryLow') <= (goals.veryLow ?? Infinity)
+  return !isWorse && meetsGoals
 }
 
 export const improvement: Rule = {
@@ -496,8 +575,7 @@ export const improvement: Rule = {
       return { kind: 'notEnoughData', reason: 'days' }
     }
     const inRange = changeIn(previous, recent, 'inRange')
-    const below = changeIn(previous, recent, 'below')
-    if (inRange.low <= 0 || inRange.estimate < minChange || below.estimate > 0) {
+    if (inRange.low <= 0 || inRange.estimate < minChange || !lowsAreFine(ctx, previous, recent)) {
       return { kind: 'noPattern' }
     }
     return found([

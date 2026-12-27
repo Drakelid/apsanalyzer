@@ -3,7 +3,9 @@ import { useState } from 'react'
 import { DEFAULT_CONFIG } from '../../analysis/rules/config'
 import { isActiveOn, isPregnancy } from '../../analysis/targets'
 import { createClock } from '../../analysis/time'
+import type { AnalysisReport } from '../../analysis/reports'
 import type { HealthContext, Insight } from '../../analysis/types'
+import { CONFIDENCE, VeryLowNotice } from '../components/insights'
 import { RangeBar } from '../charts/RangeBar'
 import { DayTile } from '../charts/DayTiles'
 import { PeriodPicker, usePeriod } from '../components/period'
@@ -15,7 +17,7 @@ import { db, isDismissed, useDismissals, useFormatter } from '../state/database'
 import type { ReportReply } from '../state/protocol'
 import { formatClock, formatDay, formatLongDay, formatPeriod, plural, type Formatter } from '../text/format'
 import { CONTEXT_NAMES, contextText } from '../text/context'
-import { insightText, revealsContext, TOPICS } from '../text/insights'
+import { CAVEATS, caveatsFor, insightText, nothingFoundText, openChecks, revealsContext, safetyText, TOPICS } from '../text/insights'
 import { TARGET_NAMES, targetRange } from '../text/targets'
 import { AgpReport } from './Reports'
 
@@ -86,6 +88,7 @@ function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps
         {withContext && relevant.length > 0 && (
           <p><strong>Health context:</strong> {relevant.map((c) => `${CONTEXT_NAMES[c.kind]}, ${contextText(c)}`).join('; ')}</p>
         )}
+        <VeryLowNotice report={report} f={f} />
         {report.parts.map((part) => part.metrics !== null && (
           <Section key={part.startDay} title={report.parts.length === 1 ? 'Time in range' : `Time in range, ${formatPeriod(part)}`}>
             <p className="small">
@@ -100,7 +103,7 @@ function PrintedReport({ reply, f, name, born, withContext }: PrintedReportProps
         <AgpReport report={report} f={f} />
       </div>
       <div className="report-page">
-        <PrintedInsights insights={report.insights.insights} withContext={withContext} f={f} />
+        <PrintedInsights report={report} withContext={withContext} f={f} />
         <Section title={`Daily profiles, latest ${plural(days.length, 'day')}`}>
           <div className="day-grid">{days.map((d) => <DayTile key={d.day} day={d} targets={targets} />)}</div>
         </Section>
@@ -114,32 +117,59 @@ function overlaps(context: HealthContext, period: { readonly startDay: number; r
 }
 
 interface PrintedInsightsProps {
-  readonly insights: readonly Insight[]
+  readonly report: AnalysisReport
   readonly withContext: boolean
   readonly f: Formatter
 }
 
-function PrintedInsights({ insights, withContext, f }: PrintedInsightsProps) {
+/** The reader must be able to tell nothing found from something left out or not checked. */
+function PrintedInsights({ report, withContext, f }: PrintedInsightsProps) {
   const dismissals = useDismissals() ?? []
   const now = Date.now()
-  const allowed = insights.filter((i) => withContext || !revealsContext(i))
-  const open = allowed.filter((i) => i.category === 'urgent' || !isDismissed(i, dismissals, now))
-  const shown = open.slice(0, DEFAULT_CONFIG.maxShown)
-  const hidden = allowed.length - open.length
+  const { insights, results } = report.insights
+  // Every pattern of lows is printed, also when it was hidden on screen, and however many there are.
+  const isKept = (i: Insight): boolean =>
+    i.category === 'urgent' || i.category === 'low' || !isDismissed(i, dismissals, now)
+  const chosen = insights.filter((i) => (withContext || !revealsContext(i)) && isKept(i))
+  const shown = chosen.filter((i, index) => index < DEFAULT_CONFIG.maxShown || i.category === 'low')
+  const notes = [
+    [insights.length - chosen.length, 'left out by the user'],
+    [chosen.length - shown.length, 'less important and not shown'],
+  ] as const
+  const unchecked = openChecks(results, !withContext)
   return (
     <Section title="Patterns to discuss">
-      {allowed.length === 0 && <p>No repeated pattern stands out among the checks that could be made.</p>}
-      {hidden > 0 && <p className="small muted">{plural(hidden, 'pattern')} hidden by the user {hidden === 1 ? 'is' : 'are'} not shown.</p>}
-      {shown.map((insight) => {
-        const { title, finding } = insightText(insight, f)
-        return (
-          <div key={insight.key} className="insight">
-            <h3>{title}</h3>
-            <p>{finding}</p>
-            {insight.topics.length > 0 && <p className="small muted">To review: {insight.topics.map((t) => TOPICS[t]).join(', ')}.</p>}
-          </div>
-        )
-      })}
+      {insights.length === 0 && <p>{nothingFoundText(results)}</p>}
+      {shown.map((insight) => <PrintedInsight key={insight.key} insight={insight} hidesContext={!withContext} f={f} />)}
+      <p className="small muted">
+        {notes.map(([count, why]) => count > 0 && `${plural(count, 'pattern')} ${why}. `)}
+        {report.ignoredLows > 0 && `${plural(report.ignoredLows, 'low')} left out of the patterns by the user. `}
+      </p>
+      {unchecked.length > 0 && (
+        <p className="small muted"><strong>Not checked, or only in part.</strong> {unchecked.join('. ')}.</p>
+      )}
     </Section>
+  )
+}
+
+interface PrintedInsightProps {
+  readonly insight: Insight
+  readonly hidesContext: boolean
+  readonly f: Formatter
+}
+
+function PrintedInsight({ insight, hidesContext, f }: PrintedInsightProps) {
+  const { title, finding } = insightText(insight, f, hidesContext)
+  const caveats = caveatsFor(insight, hidesContext)
+  return (
+    <div className="insight">
+      <h3>{title}</h3>
+      <p>{finding}</p>
+      {insight.safetyNotes.map((id) => <p key={id}><strong>{safetyText(id, f)}</strong></p>)}
+      <p className="small muted">
+        To review: {insight.topics.map((t) => TOPICS[t]).join(', ')}. Confidence: {CONFIDENCE[insight.confidence].toLowerCase()}.
+        {caveats.length > 0 && ` ${caveats.map((c) => CAVEATS[c]).join(' ')}`}
+      </p>
+    </div>
   )
 }

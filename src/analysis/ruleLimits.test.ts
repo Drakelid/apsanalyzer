@@ -32,6 +32,14 @@ describe('lows', () => {
     expect(check(input(14, { glucose: glucose(14, highAfter([0, 3, 6, 9], 150)) }), 'L3')).toEqual(NOTHING)
   })
 
+  test('E1 counts a session that is both uploaded and marked once', () => {
+    const days = [1, 4, 7]
+    const events = days.map((d) => ({ time: at(d, 17), type: 'exercise' as const, durationMs: HOUR, notes: '' }))
+    const tags = days.map((d) => ({ id: `e${d}`, kind: 'exercise' as const, time: at(d, 17, 20) }))
+    const data = input(14, { glucose: glucose(14, lowAt(21, days)), events, tags })
+    expect(insight(data, 'E1')!.params).toEqual(insight({ ...data, tags: [] }, 'E1')!.params)
+  })
+
   test('E1 needs three lows', () => {
     const events = [1, 4, 7, 10].map((d) => ({ time: at(d, 17), type: 'exercise' as const, durationMs: HOUR, notes: '' }))
     expect(check(input(14, { glucose: glucose(14, lowAt(21, [1, 4])), events }), 'E1')).toEqual(NOTHING)
@@ -83,6 +91,8 @@ describe('meals', () => {
     expect(check({ ...data, tags: data.carbs.slice(0, 16).map((c) => slowMeal(c.time)) }, 'H3')).toEqual({
       kind: 'suppressed', reason: 'slowAbsorption',
     })
+    const few = timing(30, 70, 1)
+    expect(check({ ...few, tags: [slowMeal(few.carbs[0]!.time)] }, 'H3')).toEqual(TOO_FEW)
   })
 
   test('H4 needs five rises, and enough glucose data', () => {

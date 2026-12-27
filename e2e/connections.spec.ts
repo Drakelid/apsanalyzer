@@ -110,6 +110,20 @@ test('imports a file after the columns are confirmed', async ({ page }) => {
   await expect(page.getByText('1600 records imported.')).toBeVisible()
   await page.getByRole('link', { name: 'Go to the overview' }).click()
   await expect(page.getByRole('heading', { name: 'Key figures' })).toBeVisible()
+
+  // The same file with other values, as after a mistake in the first import.
+  await page.goto('/#/connections/file')
+  await page.getByLabel('File', { exact: true }).setInputFiles({
+    name: 'corrected.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(['Timestamp,Glucose (mmol/L)', ...rows.slice(0, 500)].join('\n')),
+  })
+  await expect(page.getByText(/500 glucose values/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add to earlier files' })).toBeVisible()
+  await page.getByRole('button', { name: 'Replace earlier files' }).click()
+  await expect(page.getByText('500 records imported.')).toBeVisible()
+  await page.goto('/#/connections')
+  await expect(page.getByRole('link', { name: /500 records/ })).toBeVisible()
 })
 
 test('a backup brings back settings after the browser has deleted everything', async ({ page }) => {
@@ -148,6 +162,19 @@ test('a backup brings back settings after the browser has deleted everything', a
   await expect(page.getByRole('button', { name: 'mg/dL' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('demo data is named as such, and goes away when real data arrives', async ({ page, context }) => {
+  await serveNightscout(context, nightscoutData(Date.now()), true)
+  await startDemo(page)
+  await expect(page.getByText('Made-up demo data')).toBeVisible()
+  await page.goto('/#/connections/new')
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+  await expect(page.getByRole('link', { name: /Nightscout.*records/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Demo data/ })).toHaveCount(0)
+  await expect(page.getByText('Made-up demo data')).toHaveCount(0)
+})
+
 test('deleting everything leaves nothing behind', async ({ page }) => {
   await startDemo(page)
   await page.goto('/#/settings')
@@ -168,7 +195,13 @@ test('asks whether a site has moved before two histories are mixed', async ({ pa
   await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
 
   await page.getByRole('link', { name: /Nightscout.*records/ }).click()
+  // An address that cannot be tested must not take over the data of another.
   await page.getByLabel('Address of your Nightscout site').fill(other)
+  await page.getByLabel('Access token').fill('wrong-token')
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await expect(page.getByText(/Nothing has been changed\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Save (and|without)/ })).toHaveCount(0)
+
   await page.getByLabel('Access token').fill(TOKEN)
   await page.getByRole('button', { name: 'Test the connection' }).click()
   await expect(page.getByText('Is this the same site?')).toBeVisible()

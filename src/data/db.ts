@@ -51,6 +51,11 @@ export interface Dismissal {
   readonly key: string
   readonly dismissedAt: number
   readonly impactMinutes: number
+  /** Lowest glucose when it was dismissed. Not present in older entries. */
+  readonly lowest?: number | null | undefined
+  /** The safety texts it had, and whether it also described highs. */
+  readonly safetyNotes?: readonly string[] | undefined
+  readonly alsoHigh?: boolean | undefined
   readonly notUseful: boolean
 }
 

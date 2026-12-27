@@ -12,6 +12,7 @@ import { PREGNANCY_MODE } from '../state/config'
 import { db } from '../state/database'
 import { todayHere as today } from '../state/today'
 import { CONTEXT_NAMES, contextText } from '../text/context'
+import { ILLNESS_ADVICE } from '../text/insights'
 
 type NewContext = HealthContext extends infer C ? (C extends HealthContext ? Omit<C, 'id'> : never) : never
 
@@ -46,6 +47,7 @@ export function HealthContextScreen() {
       {!isActive('illness') && (
         <Section title="Illness">
           <p>Days with illness are left out of insights, because insulin needs are different then.</p>
+          <p>{ILLNESS_ADVICE}</p>
           <div>
             <button type="button" onClick={() => void addContext({ kind: 'illness', startDay: today(), endDay: null })}>I am ill now</button>
           </div>

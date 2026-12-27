@@ -1,12 +1,14 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState } from 'react'
 import { DAY, MINUTE } from '../../analysis/types'
-import { fileConnection, importBatch } from '../../data/connections'
+import { fileConnection, importBatch, type ImportMode } from '../../data/connections'
 import { zoneOffset, type DateOrder } from '../../data/files/dates'
 import {
   nightscoutRecords, parseFile, suggestMapping, tableRecords,
   type ColumnMapping, type GlucoseUnit, type ParsedFile, type TableFile,
 } from '../../data/files/importFile'
 import type { DataRecord, RecordBatch } from '../../data/records'
+import { summarizeConnection } from '../../data/store'
 import { Field, Notice, Screen, Section, Select } from '../components/ui'
 import { dataChanged } from '../state/analysis'
 import { db, useFormatter } from '../state/database'
@@ -15,6 +17,8 @@ import { formatClock, formatDay, formatPeriod, plural } from '../text/format'
 const FILE_CONNECTION_ID = 'file'
 const MAX_FILE_BYTES = 100_000_000
 const MAX_FUTURE_MS = DAY
+
+type SaveBatch = (batch: RecordBatch, mode: ImportMode) => Promise<void>
 
 type ReadableFile = Exclude<ParsedFile, { kind: 'unreadable' }>
 
@@ -40,11 +44,11 @@ export function FileImport() {
     }
   }
 
-  const save = async (batch: RecordBatch): Promise<void> => {
+  const save: SaveBatch = async (batch, mode) => {
     try {
       const now = Date.now()
       const connection = await fileConnection(db, 'Imported files', now)
-      const result = await importBatch(db, connection, batch, now)
+      const result = await importBatch(db, connection, batch, now, mode)
       dataChanged()
       setFile(null)
       setMessage({ kind: 'info', text: `${plural(result.added, 'record')} imported.` })
@@ -75,7 +79,7 @@ export function FileImport() {
 
 interface NightscoutPreviewProps {
   readonly file: Extract<ParsedFile, { kind: 'nightscout' }>
-  readonly onSave: (batch: RecordBatch) => Promise<void>
+  readonly onSave: SaveBatch
 }
 
 function NightscoutPreview({ file, onSave }: NightscoutPreviewProps) {
@@ -98,7 +102,7 @@ const COLUMNS = [
 
 interface TablePreviewProps {
   readonly file: TableFile
-  readonly onSave: (batch: RecordBatch) => Promise<void>
+  readonly onSave: SaveBatch
 }
 
 /** The columns are guessed from their names, so the user confirms them before anything is saved. */
@@ -153,7 +157,7 @@ function TablePreview({ file, onSave }: TablePreviewProps) {
 
 interface BatchPreviewProps {
   readonly batch: RecordBatch
-  readonly onSave: (batch: RecordBatch) => Promise<void>
+  readonly onSave: SaveBatch
 }
 
 const SAMPLE_SIZE = 6
@@ -170,6 +174,7 @@ const localMinute = (r: DataRecord): number => Math.floor((localMs(r) - localDay
 function BatchPreview({ batch, onSave }: BatchPreviewProps) {
   const f = useFormatter()
   const [isSaving, setIsSaving] = useState(false)
+  const earlier = useLiveQuery(() => summarizeConnection(db, FILE_CONNECTION_ID), [])
   const { records, skipped } = batch
   if (records.length === 0) {
     return <Notice kind="alert"><p>With these choices, nothing in the file can be read.</p></Notice>
@@ -188,11 +193,12 @@ function BatchPreview({ batch, onSave }: BatchPreviewProps) {
   const glucose = records.flatMap((r) => (r.kind === 'glucose' ? [r.value.mgdl] : []))
   const unlikely = glucose.filter((v) => v < LOWEST_LIKELY - 1 || v > HIGHEST_LIKELY + 1).length
   const isFuture = records.some((r) => r.time > Date.now() + MAX_FUTURE_MS)
-  const save = async (): Promise<void> => {
+  const save = async (mode: ImportMode): Promise<void> => {
     setIsSaving(true)
-    await onSave(batch)
+    await onSave(batch, mode)
     setIsSaving(false)
   }
+  const hasEarlier = earlier !== undefined && earlier.records > 0
   return (
     <Section title="What will be imported">
       <p>
@@ -218,10 +224,20 @@ function BatchPreview({ batch, onSave }: BatchPreviewProps) {
           </tbody>
         </table>
       </div>
-      <div>
-        <button type="button" className="primary" disabled={isSaving} onClick={() => void save()}>
-          {isSaving ? 'Importing…' : 'Import'}
+      {hasEarlier && (
+        <p>
+          <strong>{plural(earlier.records, 'record')} from earlier files are already here.</strong> If you
+          import a file again because its columns, dates or time zone were wrong, replace the earlier files.
+          Otherwise insulin and carbs are counted twice.
+        </p>
+      )}
+      <div className="row">
+        <button type="button" className="primary" disabled={isSaving || earlier === undefined} onClick={() => void save('add')}>
+          {isSaving ? 'Importing…' : hasEarlier ? 'Add to earlier files' : 'Import'}
         </button>
+        {hasEarlier && (
+          <button type="button" disabled={isSaving} onClick={() => void save('replace')}>Replace earlier files</button>
+        )}
       </div>
     </Section>
   )

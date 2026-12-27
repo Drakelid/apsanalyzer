@@ -133,6 +133,7 @@ The **Connections** screen is where users set up everything the app reads from. 
 
 - Each connection shows its status, last successful sync, newest record, number of records and skipped records.
 - Users can rename, pause, test again, edit, sync now or remove a connection. When removing, they choose whether to keep the imported data.
+- Demo data is made up. It is labelled on every screen, never mixed with other data, and removed when the first real data arrives, together with the marks made on it.
 - When the address of a connection changes, the app asks whether the same site has moved. If not, the data from the old address is deleted, because doses from two sites in one connection would be added together.
 - Users can add several connections, including two Nightscout sites.
 - Saved tokens and passwords are never shown again, only replaced.
@@ -260,12 +261,12 @@ These thresholds are starting points chosen for this spec, not clinical standard
 
 | ID | Insight | Trigger |
 |---|---|---|
-| L1 | Recurring lows at a time of day | Low episodes start in the same 3-hour block on at least 3 days |
-| L2 | Lows after meals | A low from 2 hours after the meal to 1 hour past the absorption window, after at least 20% of clean meals and at least 3 times |
-| L3 | High after treating a low | Above the upper limit within 2 hours of at least 30% of lows, and at least 3 times |
-| H1 | Recurring highs at a time of day | Block median above the upper limit on at least 50% of days |
+| L1 | Recurring lows at a time of day | Low episodes start in the same 3-hour block on at least 3 days. Lows on both sides of a block edge, midnight included, count from 4 days |
+| L2 | Lows after meals | A low from 30 minutes after the meal to 1 hour past the absorption window, after at least 20% of clean meals and at least 3 times. Each low counts only for the latest meal before it |
+| L3 | High after a low | Above the upper limit within 2 hours of at least 30% of lows, and at least 3 times. Does not count when a meal came between them |
+| H1 | Recurring highs at a time of day | Block median above the upper limit on at least 50% of 7 or more days with data. Neighbouring blocks are joined only if the joined block meets this as well |
 | H2 | Meal period with a large rise | Median rise above 80 mg/dL (50 in pregnancy) across at least 7 clean meals in that period |
-| H3 | Bolus timing | Median rise at least 20 mg/dL smaller when bolusing at least 10 minutes before eating, with at least 8 meals in each group. Often suppressed, see section 6.7 |
+| H3 | Bolus timing | Median rise at least 20 mg/dL smaller when bolusing at least 10 minutes before eating, with at least 8 meals in each group. Suppressed when lows within 3 hours were more frequent after early boluses, and often for the reasons in section 6.7 |
 | H4 | Possible unannounced meals | Rise of at least 54 mg/dL in 60 minutes, at least 5 times, with no carbs within 60 minutes and no earlier meal still inside its absorption window. Rises out of a low do not count, because people often treat lows without logging the carbs |
 | M1 | Meals seem to absorb slowly | Peak more than 2 hours after eating, or a second rise after 3 hours, in at least 50% of 7 or more clean meals |
 | M2 | Early low, then late high | A low within 2 hours of a meal bolus, then above the upper limit 3–8 hours after the meal, at least 3 times |
@@ -275,19 +276,20 @@ These thresholds are starting points chosen for this spec, not clinical standard
 | T1 | Total daily dose has shifted | 7-day mean differs by at least 20% from the previous 28 days |
 | S1 | Glucose rises with site age | Mean on day 3 onward at least 15 mg/dL above days 1–2, across at least 5 site changes |
 | C1 | Effect of a profile change | At least 7 usable days on each side of the change |
-| O1 | Loop running less than expected | Closed loop below 90% of the time, or at least 7 status gaps of 30 minutes or more. Time after the newest synced record does not count |
-| E1 | Lows after exercise | A low within 12 hours of at least 30% of recorded exercise sessions, and at least 3 times |
-| P1 | Improvement | Time in range at least 3 percentage points higher than in the 14 days before, with at least 10 usable days in each period and no increase in time below range |
+| O1 | Loop running less than expected | Closed loop below 90% of the time, or at least 7 status gaps of 30 minutes or more, or a time that calls for ketone advice (section 6.5). A stopped pump is reported even when there is too little loop status to judge the uptime, and stops that follow each other within 5 minutes count as one. Time after the newest synced record does not count |
+| E1 | Lows after exercise | A low within 12 hours of at least 30% of recorded exercise sessions, and at least 3 times. A low belongs only to the session just before it |
+| P1 | Improvement | Time in range at least 3 percentage points higher than in the 14 days before, with at least 10 usable days in each period. Not shown when time below range, time below 54 mg/dL or the number of lows went up, or when the goals for lows are not met |
 
 **Definitions**
 
 - **Absorption window:** the time a meal is assumed to affect glucose. 4 hours by default, 6 hours with slow absorption, or a custom value from 3 to 10 hours. For extended carbs, it runs from the first entry to 2 hours after the last one, if that is longer.
-- **Clean meal:** at least 10 g of carbs, no other carbs inside the absorption window, and at least 80% glucose coverage from 30 minutes before the meal to the end of the window. Extended carbs belonging to the same meal do not count as other carbs. Small amounts taken for a low do not either, but the curve after them is left out of rules about the size and timing of the rise.
-- **Fasting block:** every earlier meal is past its absorption window, no manual bolus in the previous 4 hours, no temporary target, closed loop active, and COB is zero where the loop reports it.
-- **Days with illness:** left out of every rule except N1 and O1. If they fill most of the window, the rules report too little data.
+- **Clean meal:** at least 10 g of carbs, no other carbs inside the absorption window, and at least 80% glucose coverage from 30 minutes before the meal to the end of the window. Extended carbs belonging to the same meal do not count as other carbs. Neither does anything eaten because of a low, but the curve after that is left out of rules about the size and timing of the rise.
+- **Fasting block:** every earlier meal is past its absorption window, no manual bolus in the previous 4 hours, no temporary target, closed loop active, and COB is zero where the loop reports it. A block with no carb entry in the 24 hours before its end is not used, because food may simply not have been recorded.
+- **Night in B2:** must also start inside the target range. From outside it, the change is mostly the loop bringing glucose back.
+- **Days with illness:** left out of every rule except N1 and O1. If they fill most of the window, the rules give illness as the reason why they could not judge. While an illness has no end date, the overview says so.
 - **Delivered insulin in a fasting block:** temp or scheduled basal actually delivered, plus SMBs.
 
-Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or site periods. Show the result only when the 95% interval excludes zero. For C1, if the interval includes zero, say "no clear difference yet".
+Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or site periods. Show the result only when the 95% interval excludes zero. For C1, if the interval includes zero, say "no clear difference yet". Time below range before and after is always stated, also when the difference is not clear. The days before end at the previous profile change.
 
 ### 6.3 Confidence and ranking
 
@@ -297,7 +299,7 @@ Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or
 
 Four rules do not rest on a pattern in the 14-day window, so they are judged in their own way. T1 needs 85% coverage for High. S1 needs twice the minimum number of sites. C1 needs 10 usable days on each side, and is never above Medium in pregnancy. N1 is always High, because it is only shown when the insulin records are complete.
 
-Rank safety first: N1, then lows (including M2), loop operation, highs, settings evidence, and improvements. Within a group, sort by time affected. If a low insight covers the whole block of a high insight, show them as one insight about variability. A dismissed insight stays hidden for 14 days unless it gets clearly worse.
+Rank safety first: N1, then lows (including M2), loop operation, highs, settings evidence, and improvements. Within a group, sort by time affected. If a low insight covers the whole block of a high insight, show them as one insight about variability. Insights beyond the first five can be opened from the overview, and lows are always included in the PDF, even when dismissed on screen. A dismissed insight stays hidden for 14 days unless it gets clearly worse: 50% more time affected, a lowest value at least 10 mg/dL deeper, or a first value below 54 mg/dL. It also returns when it gains a safety text or a pattern of highs that it did not have.
 
 ### 6.4 Insight content
 
@@ -313,12 +315,27 @@ Each insight contains a title, a one-sentence finding, the evidence, possible co
 
 The app may name the setting to review. It must not state a direction or an amount.
 
+Insights about lows always state the lowest value, and on how many days glucose went below 54 mg/dL.
+
+A check that finds nothing names the hours it could not judge, so that missing data does not look like good news.
+
 ### 6.5 Data caveats to surface
 
-- **Possible compression low:** a low of at most 60 minutes that starts between 22:00 and 07:00, falls and recovers by at least 20 mg/dL within 20 minutes on each side, and has at most 0.5 U of active insulin where the loop reports it. Flag it and let the user exclude it, but do not remove it automatically.
+- **Possible compression low:** a low of at most 60 minutes that starts between 22:00 and 07:00, falls and recovers by at least 30 mg/dL within 20 minutes, and has at most 0.5 U of active insulin. When in doubt, do not flag it: not when active insulin is unknown, when carbs were recorded around it, or when basal was already reduced before it. Say that it can also be real. The user can exclude it, but it is never removed automatically, and the overview and the PDF state how many lows were left out.
+- **Loop correcting:** if glucose was above range in a B1 block with more insulin, or below range in one with less, say that this alone could explain the difference.
+- **Unknown loop mode:** AAPS uploads the mode only when it changes. The last lasting mode is used, however old. If there is none, the loop is taken to be closed, and O1, B1 and B2 say so.
+- **New sensor:** say so when a low came in the first 24 hours after a sensor change.
 - **Missing carb entries:** if H4 triggers, L2, H2, H3, M1, M2, B1 and B2 are never above Medium, and say why.
 - **Mixed settings:** if the profile changed during the window, say so on the insights. C1, N1, O1, S1 and P1 are left out, because they do not judge the settings of the window as a whole.
 - **Changes the app cannot see:** some AAPS settings may not reach Nightscout. C1 always lists what the app could not check.
+
+**Fixed safety texts.** These are shown with the finding itself, not among the limitations, on screen and in the PDF. They are drafts, and a clinician must approve them before the app is used by others.
+
+| Text | Shown when |
+|---|---|
+| Follow the plan for sick days and ketones, check the infusion site and pump, and when to get urgent help | H1 with a median above 250 mg/dL, or with 3 hours in a row above it, where a gap of more than 20 minutes in the data ends the stretch. O1 when the pump was recorded as disconnected or suspended for 2 hours or more, or when a gap that long came with glucose above 250 mg/dL |
+| Contact the care team about these lows | Glucose below 54 mg/dL on at least 2 days behind an insight about lows |
+| Follow the plan for sick days and ketones | In Health context, and on the overview while an illness is marked |
 
 ### 6.6 Pregnancy mode
 
@@ -407,7 +424,7 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 - Design for phones first, from 360 px wide, and also support computers.
 - Support screen readers (TalkBack and VoiceOver), large text and dark mode, and meet WCAG 2.2 level AA. Never use colour alone to show a glucose range. In the heatmap, triangles point down for lows and up for highs. Every chart has a text summary.
 - English first. Insight texts, names and explanations are kept in `src/app/text`. Headings and labels are still written in the screens, and must be moved out before the app is translated.
-- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (time in range, statistics, data quality, AGP), then insights and daily graphs. It states when the newest glucose value was recorded, and that changes should be discussed with the care team. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used, and leaves out patterns that would reveal the context (N1, M1, M2 and slow meals in H2). The screen says how many were left out. The PDF always prints in light colours.
+- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (time in range, statistics, data quality, AGP), then insights and daily graphs. It states when the newest glucose value was recorded, and that changes should be discussed with the care team. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used, and leaves out patterns that would reveal the context (N1, M1 and slow meals in H2). Patterns of lows are never left out for this reason; their text just does not mention the context. The PDF says how many patterns and lows the user left out, and how many less important ones are not shown. It lists the checks that could not be made, or only for some hours. When most checks could not be made, the overview and the PDF say so, instead of saying that nothing stands out. The PDF always prints in light colours.
 
 ### 7.1 Standard reports
 
@@ -548,7 +565,7 @@ Measured on a mid-range phone:
 3. Insights about lows always rank above insights about highs.
 4. The age of the latest data is always visible. The app never presents old glucose as current.
 5. Onboarding and the PDF state that the app is not for treatment decisions, and that changes should be discussed with a care team.
-6. If severe lows are frequent (below 54 mg/dL for more than 1% of the time), the overview recommends contacting the care team.
+6. If severe lows are frequent (below 54 mg/dL for more than 1% of the time), the overview and the PDF recommend contacting the care team. This is judged for the period and for its last 14 days, and the worse of the two is shown.
 7. Pregnancy mode is not released until a clinician with diabetes-in-pregnancy experience has reviewed its rules and texts, including fixed advice on ketones and on when to seek urgent help.
 8. Pregnancy mode asks the user to confirm that their pregnancy care team knows they use AAPS.
 

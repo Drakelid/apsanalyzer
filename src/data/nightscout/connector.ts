@@ -163,7 +163,8 @@ async function* readRecent(
       const until = isLast ? now + DAY : to
       if (since >= until) continue
       const documents = await client.search(id, since, until)
-      yield { batch: mapDocuments(connectionId, id, documents), state, progress: 1 }
+      // The same documents are read at every sync, so unreadable ones are not counted again.
+      yield { batch: { ...mapDocuments(connectionId, id, documents), skipped: 0 }, state, progress: 1 }
     }
     if (isLast) return state
     state = { ...state, lastRun: to }
@@ -175,6 +176,7 @@ function joinBatches(batches: readonly RecordBatch[]): RecordBatch {
     (all, b) => ({
       records: [...all.records, ...b.records],
       deleted: [...all.deleted, ...b.deleted],
+      emptied: [...(all.emptied ?? []), ...(b.emptied ?? [])],
       skipped: all.skipped + b.skipped,
     }),
     EMPTY_BATCH,
@@ -219,7 +221,9 @@ async function* fetchChanges(client: NightscoutClient, request: SyncRequest): As
 
   const isNewDay = Math.floor(state.lastRun / DAY) !== Math.floor(now / DAY)
   if (!state.profilesLoaded || isNewDay) {
-    const batch = await profileBatch(client, connectionId, !state.profilesLoaded)
+    const isFirst = !state.profilesLoaded
+    const profiles = await profileBatch(client, connectionId, isFirst)
+    const batch = isFirst ? profiles : { ...profiles, skipped: 0 }
     state = { ...state, profilesLoaded: true }
     yield { batch, state, progress: 0 }
   }

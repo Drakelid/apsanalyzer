@@ -26,7 +26,8 @@ import {
   type ProfileRecord,
   type TreatmentRecord,
 } from './records'
-import { readRecords } from './store'
+import { DEMO_CONNECTION_ID } from './connections'
+import { readRecords, rowsOf } from './store'
 
 /** A reading from a second source is only used where the main one has none this close. */
 const FILL_GAP_MS = 7 * MINUTE
@@ -193,6 +194,55 @@ function valuesOf<K extends TreatmentRecord['kind']>(
   return records.filter((r) => r.kind === kind).map((r) => r.value as ValueOf[K])
 }
 
+/** Two sources can hold the same event, and their clocks can differ a little. */
+const SAME_EVENT_MS = 5 * MINUTE
+
+type EventRecord = Extract<TreatmentRecord, { kind: 'event' }>
+
+function withoutCopies(events: readonly EventRecord[]): readonly EventRecord[] {
+  const kept: EventRecord[] = []
+  for (const event of events) {
+    const isCopy = kept.some(
+      (k) =>
+        k.connectionId !== event.connectionId &&
+        k.value.type === event.value.type &&
+        Math.abs(k.time - event.time) < SAME_EVENT_MS,
+    )
+    if (!isCopy) kept.push(event)
+  }
+  return kept
+}
+
+/** Made-up records are only used while there are no others. */
+function withoutDemo(records: readonly DataRecord[]): readonly DataRecord[] {
+  const real = records.filter((r) => r.connectionId !== DEMO_CONNECTION_ID)
+  return real.length === 0 ? records : real
+}
+
+/**
+ * The lasting loop mode set before the time that is read. AAPS uploads a mode only when it changes, so
+ * the one in use can be months old.
+ */
+async function lastingModeBefore(
+  db: AppDatabase,
+  connectionIds: readonly string[],
+  from: number,
+): Promise<readonly TreatmentRecord[]> {
+  const found = await Promise.all(
+    connectionIds.map(async (id): Promise<readonly TreatmentRecord[]> => {
+      const row = await rowsOf(db.treatments, id, -Infinity, Math.floor(from / DAY))
+        .reverse()
+        .filter((r) => r.records.some((t) => isLastingMode(t) && t.time < from))
+        .first()
+      return row?.records.filter((t) => isLastingMode(t) && t.time < from).slice(-1) ?? []
+    }),
+  )
+  return found.flat()
+}
+
+const isLastingMode = (record: TreatmentRecord): boolean =>
+  record.kind === 'loopMode' && record.value.end === null
+
 export interface LoadedInput {
   readonly input: AnalysisInput
   readonly hasData: boolean
@@ -234,17 +284,22 @@ export async function loadInput(db: AppDatabase, options: LoadOptions): Promise<
   const ordered = [...connections].sort((a, b) => a.createdAt - b.createdAt)
   const readAll = async <T extends DataRecord>(table: Table<DayRow<T>, string>): Promise<readonly T[]> =>
     (await Promise.all(ordered.map((c) => readRecords(table, c.id, from, now + HOUR)))).flat()
-  const [glucose, recent, profiles, status] = await Promise.all([
+  const [allGlucose, recent, profiles, allStatus, oldModes] = await Promise.all([
     readAll(db.glucose),
     readAll(db.treatments),
     // All of them, because the profile in use may have been set long before the period.
     db.profiles.toArray(),
     readAll(db.status),
+    lastingModeBefore(db, ordered.map((c) => c.id), from),
   ])
-  const treatments = [...recent, ...profiles.filter((p) => p.time <= now + HOUR)].sort(
-    (a, b) => a.time - b.time,
-  )
-  const all: readonly DataRecord[] = [...glucose, ...treatments, ...status]
+  const all = withoutDemo([
+    ...allGlucose,
+    ...[...oldModes, ...recent, ...profiles.filter((p) => p.time <= now + HOUR)].sort((a, b) => a.time - b.time),
+    ...allStatus,
+  ])
+  const glucose = all.filter((r) => r.kind === 'glucose')
+  const status = all.filter((r) => r.kind === 'status')
+  const treatments = all.filter((r) => r.kind !== 'glucose' && r.kind !== 'status')
   const sources = chooseSources(ordered, all, preferences.mainSource)
   const picked = treatments.filter((r) => {
     const type = dataTypeOf(r.kind)
@@ -288,7 +343,7 @@ export async function loadInput(db: AppDatabase, options: LoadOptions): Promise<
         .filter((s) => s.connectionId === sources.loop)
         .map((s) => s.value)
         .sort((a, b) => a.time - b.time),
-      events: valuesOf(picked, 'event'),
+      events: withoutCopies(picked.filter((r) => r.kind === 'event')).map((r) => r.value),
       tempTargets: valuesOf(picked, 'tempTarget'),
       targets,
       context,

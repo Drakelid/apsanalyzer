@@ -43,8 +43,8 @@ function CompareForm({ today, changes }: CompareFormProps) {
       {changes.length > 0 && (
         <Section title="Around a profile change">
           <div className="row">
-            {[...changes].reverse().map((c) => (
-              <button key={c.day} type="button" onClick={() => splitAt(c.day)}>{formatDay(c.day)}</button>
+            {[...new Set(changes.map((c) => c.day))].reverse().map((day) => (
+              <button key={day} type="button" onClick={() => splitAt(day)}>{formatDay(day)}</button>
             ))}
           </div>
         </Section>

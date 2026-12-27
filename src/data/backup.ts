@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { TARGET_LIMITS } from '../analysis/targets'
+import { DEMO_CONNECTION_ID } from './connections'
 import { readPreferences, updatePreferences, type AppDatabase, type Connection } from './db'
 import { normalizeUrl } from './nightscout/client'
 import { readToken, saveToken } from './secrets'
@@ -23,8 +25,8 @@ const goal = z.number().min(0).max(100).nullable()
 const targetsSchema = z
   .object({
     kind: z.enum(['general', 'pregnancyType1', 'pregnancyOther', 'highRisk', 'custom']),
-    lower: z.number().min(54).max(120),
-    upper: z.number().min(100).max(300),
+    lower: z.number().min(TARGET_LIMITS.lower[0]).max(TARGET_LIMITS.lower[1]),
+    upper: z.number().min(TARGET_LIMITS.upper[0]).max(TARGET_LIMITS.upper[1]),
     veryHigh: z.number().min(140).max(400).nullable(),
     goals: z.object({ inRange: goal, below: goal, veryLow: goal, above: goal, veryHigh: goal }),
   })
@@ -100,6 +102,9 @@ const contentSchema = z.object({
       key: id,
       dismissedAt: z.number(),
       impactMinutes: z.number(),
+      lowest: z.number().nullable().optional(),
+      safetyNotes: z.array(z.string().max(40)).max(10).optional(),
+      alsoHigh: z.boolean().optional(),
       notUseful: z.boolean(),
     }),
   ),
@@ -218,12 +223,17 @@ async function decrypt(
 }
 
 function toConnection(saved: BackupContent['connections'][number]): Connection {
-  const { token, ...rest } = saved
-  const isWebSource = rest.connectorId === 'nightscout'
+  const isWebSource = saved.connectorId === 'nightscout'
   return {
-    ...rest,
-    isDraft: rest.isDraft || (isWebSource && normalizeUrl(rest.url) === null),
-    savesToken: rest.savesToken || token !== null,
+    id: saved.id,
+    connectorId: saved.connectorId,
+    name: saved.name,
+    url: saved.url,
+    importDays: saved.importDays,
+    isPaused: saved.isPaused,
+    isDraft: saved.isDraft || (isWebSource && normalizeUrl(saved.url) === null),
+    savesToken: saved.savesToken,
+    createdAt: saved.createdAt,
     lastSuccess: null,
     lastFailure: null,
     skipped: 0,
@@ -249,7 +259,11 @@ export async function restoreBackup(
 
   const known = new Set(await db.connections.toCollection().primaryKeys())
   // Connections that exist keep their own address and token, which can be newer than the backup.
-  const added = content.connections.filter((c) => !known.has(c.id))
+  const hasReal = [...known, ...content.connections.map((c) => c.id)].some((c) => c !== DEMO_CONNECTION_ID)
+  // Made-up data never comes back next to real sources.
+  const added = content.connections.filter(
+    (c) => !known.has(c.id) && (c.id !== DEMO_CONNECTION_ID || !hasReal),
+  )
   await db.transaction(
     'rw',
     [db.connections, db.targets, db.contexts, db.tags, db.dismissals, db.preferences],
@@ -263,8 +277,9 @@ export async function restoreBackup(
       await updatePreferences(db, { ...content.preferences, onboarded: true })
     },
   )
-  for (const { id: connectionId, token } of added) {
-    if (token !== null && token !== '') await saveToken(db, connectionId, token, true)
+  for (const { id: connectionId, token, savesToken } of added) {
+    // A token that was not to be remembered is only used until the app is closed.
+    if (token !== null && token !== '') await saveToken(db, connectionId, token, savesToken)
   }
   const web = content.connections.filter((c) => c.connectorId === 'nightscout')
   const tokens = await Promise.all(web.map((c) => readToken(db, c.id)))

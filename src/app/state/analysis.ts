@@ -31,6 +31,11 @@ function startWorker(): Worker {
   return created
 }
 
+/** Loads the worker while the first screen is still being drawn, so that results come sooner. */
+export function prepareAnalysis(): void {
+  worker ??= startWorker()
+}
+
 function run(request: AnalysisRequest): Promise<AnalysisReply> {
   worker ??= startWorker()
   const target = worker

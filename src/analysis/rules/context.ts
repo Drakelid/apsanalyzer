@@ -23,6 +23,7 @@ import {
   type HealthContext,
   type Insight,
   type InsightCategory,
+  type PartOfDay,
   type Period,
   type ProfileSegment,
   type RuleId,
@@ -55,6 +56,12 @@ export interface RuleContext {
   /** First day after a birth. Older data says little about current needs. */
   readonly earliestDay: DayNumber | null
   readonly lastProfileChange: ProfileChange | null
+  /** The change before the last one, on another day. */
+  readonly earlierChangeDay: DayNumber | null
+  /** What can affect glucose in the window. Rules look here at every step, so older records are left out. */
+  readonly nearby: Pick<AnalysisInput, 'boluses' | 'carbs' | 'tempTargets'>
+  /** Lows in the window that the user has left out. */
+  readonly ignoredLows: number
 }
 
 export interface ProfileChange {
@@ -103,6 +110,15 @@ function isIgnored(input: AnalysisInput, episode: Episode): boolean {
   )
 }
 
+function recordsNear(input: AnalysisInput, from: number, to: number): RuleContext['nearby'] {
+  const isNear = ({ time }: { readonly time: number }): boolean => time >= from && time < to
+  return {
+    boluses: input.boluses.filter((b) => b.type === 'manual' && isNear(b)),
+    carbs: input.carbs.filter(isNear),
+    tempTargets: input.tempTargets.filter(isNear),
+  }
+}
+
 export function buildContext(input: AnalysisInput, config: RuleConfig): RuleContext {
   const clock = createClock(input.offsets)
   const targetsOn = createTargetLookup(input.targets, input.context)
@@ -116,9 +132,6 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
   const windowSamples = samplesBetween(samples, from, to)
   const length = clock.dayStart(fullWindow.endDay + 1) - clock.dayStart(fullWindow.startDay)
   const expected = Math.max(periodLength(fullWindow, clock, input.asOf), length / 2)
-  const allLows = findEpisodes(samples, 'low', targetsOn)
-    .map((e) => markCompression(e, samples, input.loopStatus))
-    .filter((e) => !isIgnored(input, e))
   const firstRecord = Math.min(
     input.tempBasals[0]?.time ?? Infinity,
     input.boluses[0]?.time ?? Infinity,
@@ -127,8 +140,13 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
   const basalFrom = Math.max(firstRecord, input.asOf - 400 * DAY)
   const basalTo = Math.min(input.asOf, to)
   const basal = Number.isFinite(firstRecord) ? buildBasal(input, clock, basalFrom, basalTo) : []
+  const evidence = { samples, status: input.loopStatus, carbs: input.carbs, basal }
+  const allLows = findEpisodes(samples, 'low', targetsOn)
+    .filter((e) => isInPeriod(e.day, window))
+    .map((e) => markCompression(e, evidence))
   const insulinFrom = Number.isFinite(firstRecord) ? clock.dayOf(basalFrom) : endDay + 1
   const changes = profileChanges(input.profiles, clock).filter((c) => c.day <= endDay)
+  const lastChange = changes[changes.length - 1] ?? null
   return {
     input,
     config,
@@ -139,7 +157,9 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
     days: daysIn(window),
     windowSamples,
     coverage: expected === 0 ? 0 : Math.min(1, coveredMs(windowSamples) / expected),
-    lows: allLows.filter((e) => isInPeriod(e.day, window)),
+    lows: allLows.filter((e) => !isIgnored(input, e)),
+    nearby: recordsNear(input, from - 2 * DAY, to),
+    ignoredLows: allLows.filter((e) => isIgnored(input, e)).length,
     highs: findEpisodes(windowSamples, 'high', targetsOn),
     meals: findMeals(input, samples, clock, (day) => targetsOn(day).lower).filter((m) =>
       isInPeriod(m.day, window),
@@ -151,7 +171,8 @@ export function buildContext(input: AnalysisInput, config: RuleConfig): RuleCont
       input.context.find((c): c is Pregnancy => c.kind === 'pregnancy' && isActiveOn(c, endDay)) ??
       null,
     earliestDay,
-    lastProfileChange: changes[changes.length - 1] ?? null,
+    lastProfileChange: lastChange,
+    earlierChangeDay: changes.findLast((c) => lastChange !== null && c.day < lastChange.day)?.day ?? null,
   }
 }
 
@@ -196,7 +217,7 @@ export function createInsight(ctx: RuleContext, draft: Draft): Insight {
   const days = draft.evidence.map((e) => e.day)
   return {
     key: draft.ruleId,
-    ruleVersion: 1,
+    ruleVersion: 2,
     confidence: gradeConfidence(ctx, days),
     blockStartMin: null,
     blockEndMin: null,
@@ -204,12 +225,16 @@ export function createInsight(ctx: RuleContext, draft: Draft): Insight {
     coverage: ctx.coverage,
     factors: [],
     caveats: [],
+    safetyNotes: [],
+    lowest: null,
     ...draft,
   }
 }
 
-export function found(insights: readonly Insight[]): RuleOutcome {
-  return insights.length === 0 ? { kind: 'noPattern' } : { kind: 'found', insights }
+/** Says which parts of the day could not be judged when nothing was found in the others. */
+export function found(insights: readonly Insight[], unseen: readonly PartOfDay[] = []): RuleOutcome {
+  if (insights.length > 0) return { kind: 'found', insights }
+  return unseen.length === 0 ? { kind: 'noPattern' } : { kind: 'noPattern', unseen }
 }
 
 export function toEvidence(episode: Episode): Evidence {
@@ -222,10 +247,7 @@ export interface Rule {
   readonly evaluate: (ctx: RuleContext) => RuleOutcome
 }
 
-export interface TimeBlock {
-  readonly from: number
-  readonly to: number
-}
+export type TimeBlock = PartOfDay
 
 export const BLOCK_MIN = 180
 export const BLOCKS: readonly TimeBlock[] = Array.from({ length: 8 }, (_, i) => ({
@@ -255,7 +277,20 @@ export function blockTimes(
   day: DayNumber,
   block: TimeBlock,
 ): { readonly start: number; readonly end: number } {
-  return { start: ctx.clock.timeAt(day, block.from), end: ctx.clock.timeAt(day, block.to) }
+  const to = block.to > block.from ? block.to : block.to + 1440
+  return { start: ctx.clock.timeAt(day, block.from), end: ctx.clock.timeAt(day, to) }
+}
+
+/** Days with enough glucose data in a part of the day that has already ended. */
+export function seenDays(ctx: RuleContext, block: TimeBlock): readonly DayNumber[] {
+  return windowDays(ctx).filter((day) => {
+    const { start, end } = blockTimes(ctx, day, block)
+    return end <= ctx.input.asOf && blockCovered(ctx, start, end)
+  })
+}
+
+export function joinParts(parts: readonly PartOfDay[]): readonly PartOfDay[] {
+  return mergeBlocks(parts.map((block) => ({ block, items: [] }))).map((m) => m.block)
 }
 
 export function blockCovered(ctx: RuleContext, start: number, end: number): boolean {
@@ -272,6 +307,11 @@ export function corrections(ctx: RuleContext): readonly Bolus[] {
   )
 }
 
+/** Without a carb entry in the day before, it is not known whether food was simply not recorded. */
+export function recordsCarbs(ctx: RuleContext, end: number): boolean {
+  return ctx.input.carbs.some((c) => c.time >= end - DAY && c.time < end)
+}
+
 /** Minutes in which food, manual boluses or temporary targets could not explain glucose changes. */
 export function isFasting(ctx: RuleContext, time: number): boolean {
   const eating = ctx.meals.some((m) => time >= m.time - 30 * MINUTE && time < m.time + m.windowMs)
@@ -279,15 +319,15 @@ export function isFasting(ctx: RuleContext, time: number): boolean {
   // Food that the loop still counts as active may outlast the assumed absorption time.
   if ((statusAt(ctx.input.loopStatus, time)?.cob ?? 0) > 0) return false
   const recent = 4 * 60 * MINUTE
-  if (ctx.input.carbs.some((c) => time >= c.time && time < c.time + c.durationMs + recent / 2)) {
+  if (ctx.nearby.carbs.some((c) => time >= c.time && time < c.time + c.durationMs + recent / 2)) {
     return false
   }
   if (
-    ctx.input.boluses.some(
-      (b) => b.type === 'manual' && time >= b.time && time < b.time + (b.durationMs ?? 0) + recent,
+    ctx.nearby.boluses.some(
+      (b) => time >= b.time && time < b.time + (b.durationMs ?? 0) + recent,
     )
   ) {
     return false
   }
-  return !ctx.input.tempTargets.some((t) => time >= t.time && time < t.time + t.durationMs)
+  return !ctx.nearby.tempTargets.some((t) => time >= t.time && time < t.time + t.durationMs)
 }
