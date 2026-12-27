@@ -1,5 +1,5 @@
-# For a server without a proxy of its own. For Coolify, use the Dockerfile instead. Start from the
-# top folder: SITE_ADDRESS=aps.example.com docker compose -f deploy/compose.yaml up -d --build
+# For a server without a proxy of its own. Coolify uses docker-compose.yaml in the top folder
+# instead. Start from there: SITE_ADDRESS=aps.example.com docker compose -f deploy/compose.yaml up -d --build
 name: apsanalyzer
 
 services:

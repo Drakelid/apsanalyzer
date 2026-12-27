@@ -56,6 +56,7 @@ src/data       Connectors, file import, storage in IndexedDB, sync, backup
 src/app        Screens, charts, texts and the analysis worker
 e2e            Browser tests against demo data and a mock Nightscout
 deploy         Web server settings for the Docker image, and a compose file for a server without a proxy
+               (docker-compose.yaml in the top folder is for Coolify)
 ```
 
 The thresholds for all insights are in [src/analysis/rules/config.ts](src/analysis/rules/config.ts).

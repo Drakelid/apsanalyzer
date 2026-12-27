@@ -10,7 +10,7 @@ You need:
 
 ## Coolify
 
-Coolify builds the app from the GitHub repository and handles the domain name and the HTTPS certificate. No environment variables or storage are needed.
+Coolify builds the app from the GitHub repository and handles the domain name and the HTTPS certificate. It uses [docker-compose.yaml](../docker-compose.yaml). No environment variables or storage are needed.
 
 1. Point the domain name, for example `aps.example.com`, to the Coolify server.
 2. The repository is private, so Coolify needs access to it. In Coolify, open **Sources**, add a **GitHub App**, and install it for this repository only. A read-only deploy key also works, but then updates on push need a webhook.
@@ -19,18 +19,16 @@ Coolify builds the app from the GitHub repository and handles the domain name an
 
    | Setting | Value |
    |---|---|
-   | Build pack | Dockerfile |
+   | Build pack | Docker Compose |
    | Base directory | `/` |
-   | Dockerfile location | `/Dockerfile` |
-   | Ports exposes | `80` |
-   | Domain | `https://aps.example.com`. Start with `https://`, so that Coolify gets a certificate |
+   | Docker Compose location | `/docker-compose.yaml` |
 
-5. Leave **Healthcheck** in Coolify turned off. The image has its own check, and Coolify uses it. If you do turn it on, use port `80` and path `/`.
-6. Choose **Deploy**. When it is done, open the address and continue with [step 3](#3-allow-the-app-in-nightscout).
+5. Under **Domains**, add `https://aps.example.com` for the service `app`. Start with `https://`, so that Coolify gets a certificate. No port is needed, because the app uses port 80 inside the container.
+6. Choose **Deploy**. The image has its own health check, which Coolify uses. When it is done, open the address and continue with [step 3](#3-allow-the-app-in-nightscout).
 
 With a GitHub App, Coolify deploys every push to the chosen branch. It does not wait for the GitHub checks, so deploy a branch that only receives checked changes, such as `main`.
 
-Do not set `SITE_ADDRESS` in Coolify. It would make the app's own web server ask for a certificate, which Coolify already does. Coolify also passes environment variables to the build, so do not set `VITE_PREGNANCY_MODE` there either, except as described under [Pregnancy mode](#pregnancy-mode).
+Coolify passes environment variables to the build, so do not set `VITE_PREGNANCY_MODE` there, except as described under [Pregnancy mode](#pregnancy-mode).
 
 If the deployment succeeds but the address does not open or shows a certificate warning, check that the domain name points to the server and that ports 80 and 443 are open.
 

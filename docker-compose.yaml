@@ -1,0 +1,20 @@
+# For Coolify, or another host whose proxy handles the domain name and HTTPS. No port is published
+# on the server: the proxy reaches the app on port 80 inside the container.
+# For a server without a proxy, use deploy/compose.yaml.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Plain HTTP for any domain name.
+      SITE_ADDRESS: ":80"
+    expose:
+      - "80"
+    # The health check is in the Dockerfile.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs:
+      # Caddy writes here, but nothing needs to be kept.
+      - /data
+      - /config
