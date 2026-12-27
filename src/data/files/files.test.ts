@@ -75,7 +75,7 @@ describe('tables', () => {
         'X;02-03-2026 08:00;7,8;;\nX;02-03-2026 08:10;;4;45\nX;bad date;8,0;;\nX;;;;\n',
     )
     const mapping = suggestMapping(file)
-    expect(mapping).toEqual({ time: 1, glucose: 2, insulin: 3, carbs: 4, unit: 'mmol', order: 'dmy' })
+    expect(mapping).toEqual({ time: 1, glucose: 2, insulin: 3, longActing: null, carbs: 4, unit: 'mmol', order: 'dmy' })
     const batch = tableRecords('f', file, mapping, UTC)
     expect(batch.skipped).toBe(1)
     expect(batch.records.map((r) => r.kind)).toEqual(['glucose', 'bolus', 'carbs'])
@@ -95,6 +95,25 @@ describe('tables', () => {
     )
     const { records } = tableRecords('f', file, suggestMapping(file), UTC)
     expect(records.map((r) => (r.kind === 'bolus' ? r.value.isBasal : null))).toEqual([false, true])
+  })
+
+  test('reads the separate column for long-acting insulin in a LibreView export', () => {
+    const file = table(
+      'Device Timestamp,Non-numeric Rapid-Acting Insulin,Rapid-Acting Insulin (units),Non-numeric Long-Acting Insulin,Long-Acting Insulin Value (units)\n' +
+        '02-03-2026 08:00,,4,,\n02-03-2026 22:00,,,,18\n02-03-2026 22:05,,2,,2\n',
+    )
+    const mapping = suggestMapping(file)
+    expect(mapping).toMatchObject({ insulin: 2, longActing: 4 })
+    const { records } = tableRecords('f', file, mapping, UTC)
+    expect(records.map((r) => (r.kind === 'bolus' ? [r.value.units, r.value.isBasal] : null))).toEqual([
+      [4, false], [18, true], [2, false], [2, true],
+    ])
+    expect(new Set(records.map((r) => r.key)).size).toBe(4)
+  })
+
+  test('never takes long-acting insulin for meal insulin', () => {
+    const file = table('time,Long-Acting Insulin (units)\n2026-03-02 22:00,18\n')
+    expect(suggestMapping(file)).toMatchObject({ insulin: null, longActing: 1 })
   })
 
   test('guesses the unit from the values when the header does not say', () => {

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useRegisterSW } from 'virtual:pwa-register/react'
 import { HOUR, MINUTE } from '../analysis/types'
 import { PeriodProvider } from './components/period'
-import { Notice } from './components/ui'
+import { UpdatePrompt } from './components/UpdatePrompt'
 import { Compare } from './screens/Compare'
 import { ConnectionScreen } from './screens/ConnectionScreen'
 import { Connections } from './screens/Connections'
@@ -85,22 +84,6 @@ function StatusLine() {
           <span className={isOld ? 'status-old' : undefined}>newest glucose {formatAge(latest, now)}</span>
         )}
       </span>
-    </div>
-  )
-}
-
-function UpdatePrompt() {
-  const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW()
-  if (!needRefresh) return null
-  return (
-    <div className="no-print">
-      <Notice live>
-        <p>A new version of the app is ready.</p>
-        <div className="row">
-          <button type="button" className="primary" onClick={() => void updateServiceWorker(true)}>Update now</button>
-          <button type="button" onClick={() => setNeedRefresh(false)}>Later</button>
-        </div>
-      </Notice>
     </div>
   )
 }

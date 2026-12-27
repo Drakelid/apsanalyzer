@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { startDemo } from './helpers'
+import { expectNoOverflow, startDemo } from './helpers'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -143,4 +143,43 @@ test('a report from a dark screen prints in light colours', async ({ page }) => 
   expect(await colours()).toEqual(light)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   expect(await colours()).toEqual(light)
+})
+
+test('passing through another month while typing does not move the first day', async ({ page }) => {
+  await startDemo(page)
+  await page.getByRole('button', { name: 'Custom' }).click()
+  const first = page.getByLabel('First day')
+  const last = page.getByLabel('Last day')
+  const start = await daysAgo(page, 20)
+  await first.fill(start)
+  await last.focus()
+  // The first keys give an early date, and the next ones the date that was meant.
+  await last.fill(await daysAgo(page, 60))
+  await expect(first).toHaveValue(await daysAgo(page, 60))
+  await last.fill(await daysAgo(page, 2))
+  await expect(first).toHaveValue(start)
+})
+
+test('the table under the heatmap leads to a day by keyboard', async ({ page }) => {
+  await startDemo(page)
+  await page.goto('/#/reports/heatmap')
+  await page.getByText('Show as table').click()
+  await page.getByRole('rowheader').getByRole('link').first().focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/day\/\d{4}-\d\d-\d\d$/)
+})
+
+test('targets chosen at the start are used for all data', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/')
+  await expectNoOverflow(page)
+  await page.getByRole('button', { name: 'mg/dL' }).click()
+  await page.getByRole('button', { name: 'Older or high-risk adult' }).click()
+  await expect(page.getByText(/70–180 mg\/dL, with a goal of at least 50% .* less than 1% below/)).toBeVisible()
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-onboarding.png`, fullPage: true })
+  await page.getByRole('checkbox', { name: /not for treatment decisions/ }).check()
+  await page.getByRole('button', { name: 'Try with demo data' }).click()
+  await expect(page.getByRole('heading', { name: 'What stands out' })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByText(/Older or high-risk adult, .* for all dates/)).toBeVisible()
 })

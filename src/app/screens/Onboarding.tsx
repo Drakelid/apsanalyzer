@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { TARGETS } from '../../analysis/targets'
 import { addDemoConnection } from '../../data/connections'
 import { Checkbox, Notice, Screen, Section, Segments } from '../components/ui'
 import { RestoreForm } from '../components/BackupForms'
@@ -8,18 +9,24 @@ import { changePreferences, db } from '../state/database'
 import { navigate } from '../state/router'
 import { markUsed, requestPersistentStorage, wasUsed } from '../state/storage'
 import { syncAll } from '../state/sync'
-import type { Unit } from '../text/format'
+import { saveFirstTargets, type FirstTargets } from '../state/targets'
+import { createFormatter, type Unit } from '../text/format'
+import { TARGET_NAMES, targetRange } from '../text/targets'
 
 type Start = 'nightscout' | 'file' | 'demo'
 
+const FIRST_TARGETS: readonly FirstTargets[] = ['general', 'highRisk']
+
 export function Onboarding() {
   const [unit, setUnit] = useState<Unit>('mmol')
+  const [targets, setTargets] = useState<FirstTargets>('general')
   const [accepted, setAccepted] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
 
   const start = async (choice: Start): Promise<void> => {
     setIsStarting(true)
     try {
+      await saveFirstTargets(targets)
       if (choice === 'demo') await addDemoConnection(db, 'Demo data', Date.now())
       // The browser may refuse, which Settings then shows.
       await requestPersistentStorage().catch(() => false)
@@ -66,9 +73,21 @@ export function Onboarding() {
             onChange={setUnit}
           />
         </div>
+      </Section>
+      <Section title="Glucose targets">
+        <div>
+          <Segments
+            label="Glucose targets"
+            value={targets}
+            options={FIRST_TARGETS.map((value) => ({ value, label: TARGET_NAMES[value] }))}
+            onChange={setTargets}
+          />
+        </div>
         <p className="small muted">
-          Reports use the general adult range, 3.9–10.0 mmol/L (70–180 mg/dL). You can choose another
-          range in Settings.
+          {targetRange(TARGETS[targets], createFormatter(unit))}, with a goal of at
+          least {TARGETS[targets].goals.inRange}% of the time in range and less
+          than {TARGETS[targets].goals.below}% below it. If your care team has given you other targets,
+          enter them in Settings.
         </p>
       </Section>
       <InstallHint />

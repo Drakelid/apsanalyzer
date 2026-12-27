@@ -87,8 +87,9 @@ export async function serveNightscout(
   context: BrowserContext,
   server: MockServer,
   allowsApp: boolean,
+  site = SITE,
 ): Promise<void> {
-  await context.route(`${SITE}/**`, async (route: Route) => {
+  await context.route(`${site}/**`, async (route: Route) => {
     const request = route.request()
     const headers = {
       'access-control-allow-origin': allowsApp ? '*' : 'https://another-app.example.test',

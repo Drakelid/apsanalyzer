@@ -19,7 +19,7 @@ beforeEach(async () => {
 afterEach(() => db.delete())
 
 const edit = (change: Partial<ConnectionDraft>): Promise<void> =>
-  editConnection(db, connection, { ...DRAFT, token: '', ...change })
+  editConnection(db, connection, { ...DRAFT, token: '', ...change }, 'keep')
 
 test('forgets the stored token when the user no longer wants it remembered', async () => {
   await edit({ savesToken: false })

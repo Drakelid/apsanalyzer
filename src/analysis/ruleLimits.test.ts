@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { runInsights } from './engine'
 import { at, bump, carbs, FIRST_DAY, glucose, input, loopStatus, manual, PROFILE, range, temp } from './testing/builder'
 import { insight, lowAt, mealDays, outcome, pregnancy, slow } from './testing/rules'
-import { HOUR, MINUTE, type AnalysisInput, type HealthContext, type RuleId, type RuleOutcome } from './types'
+import { HOUR, MINUTE, type AnalysisInput, type HealthContext, type RuleId, type RuleOutcome, type UserTag } from './types'
 
 /** Each rule just below its limit, with too little data, and with something else that explains the pattern. */
 const check = (data: AnalysisInput, id: RuleId): RuleOutcome => outcome(runInsights(data), id)
@@ -73,6 +73,16 @@ describe('meals', () => {
     expect(insight(timing(30, 70, 2), 'H3')).toBeDefined()
     expect(check(timing(60, 70, 2), 'H3')).toEqual(NOTHING)
     expect(check(timing(30, 70, 1), 'H3')).toEqual(TOO_FEW)
+  })
+
+  test('H3 leaves out slow meals, and gives way when too few others remain', () => {
+    const data = timing(30, 70, 2)
+    const slowMeal = (time: number): UserTag => ({ id: `slowMeal-${time}`, kind: 'slowMeal', time })
+    const one = insight({ ...data, tags: [slowMeal(data.carbs[0]!.time)] }, 'H3')
+    expect(one!.params).toMatchObject({ early: 13, later: 14 })
+    expect(check({ ...data, tags: data.carbs.slice(0, 16).map((c) => slowMeal(c.time)) }, 'H3')).toEqual({
+      kind: 'suppressed', reason: 'slowAbsorption',
+    })
   })
 
   test('H4 needs five rises, and enough glucose data', () => {

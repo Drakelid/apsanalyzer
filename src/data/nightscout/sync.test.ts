@@ -197,7 +197,8 @@ describe('later syncs', () => {
 
   test('starts again when the address is changed during a sync', async () => {
     const old = createMockNightscout({ entries: [entry('old', NOW - HOUR), entry('old2', NOW - 60 * DAY)] }, { now: NOW })
-    const other = createMockNightscout({ entries: [entry('new', NOW - 60 * DAY)] }, { now: NOW })
+    // In the part that is already imported from the old address, and too old to be read again.
+    const other = createMockNightscout({ entries: [entry('new', NOW - 4 * DAY)] }, { now: NOW })
     const connection = await addConnection(db, DRAFT, NOW)
     let second: Promise<SyncOutcome> | null = null
     let steps = 0
@@ -205,13 +206,82 @@ describe('later syncs', () => {
       now: NOW,
       onProgress: () => {
         if (++steps !== 2) return
-        second = editConnection(db, connection, { ...DRAFT, url: 'https://other.example' }).then(() =>
+        second = editConnection(db, connection, { ...DRAFT, url: 'https://other.example' }, 'delete').then(() =>
           sync(other, connection),
         )
       },
     })
     expect(await second).toEqual({ kind: 'done' })
-    expect((await storedRecords(db.glucose)).map((r) => r.key.split('|')[1])).toContain('new')
+    expect((await storedRecords(db.glucose)).map((r) => r.key.split('|')[1])).toEqual(['new'])
+  })
+
+  test('never adds up doses from two sites when the address is changed', async () => {
+    const bolus = (id: string) => ({ identifier: id, date: NOW - DAY, eventType: 'Meal Bolus', insulin: 4, srvModified: 1 })
+    const first = createMockNightscout({ treatments: [bolus('first')] }, { now: NOW })
+    const second = createMockNightscout({ treatments: [bolus('second')] }, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    await sync(first, connection)
+    await editConnection(db, connection, { ...DRAFT, url: 'https://other.example' }, 'delete')
+    expect(await db.connections.get(connection.id)).toMatchObject({ lastSuccess: null, skipped: 0 })
+    await sync(second, connection)
+    expect((await storedRecords(db.treatments)).map((r) => r.key.split('|')[1])).toEqual(['second'])
+  })
+
+  test('keeps the data when the same site has moved', async () => {
+    const server = createMockNightscout({ entries: [entry('a', NOW - DAY)] }, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    await sync(server, connection)
+    await editConnection(db, connection, { ...DRAFT, url: 'https://moved.example' }, 'keep')
+    expect(await countStored(db.glucose)).toBe(1)
+    await sync(server, connection)
+    expect(await countStored(db.glucose)).toBe(1)
+  })
+
+  test('catches up after months in steps, and goes on where it was interrupted', async () => {
+    const server = createMockNightscout({}, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    await sync(server, connection)
+    const later = NOW + 90 * DAY
+    // As the older API stores them, without a change time.
+    const entries = Array.from({ length: 90 }, (_, i) => ({ _id: `e${i}`, type: 'sgv', sgv: 120, date: NOW + i * DAY + HOUR }))
+    server.data = { ...server.data, entries }
+    let steps = 0
+    const interrupted = await syncConnection(db, connectorFor(server), (await db.connections.get(connection.id))!, {
+      now: later,
+      onProgress: () => {
+        if (++steps === 40) server.failures = Array.from({ length: 50 }, () => 'offline' as const)
+      },
+    })
+    expect(interrupted.kind).toBe('failed')
+    const partial = await countStored(db.glucose)
+    expect(partial).toBeGreaterThan(0)
+    expect(partial).toBeLessThan(90)
+    server.failures = []
+    const before = server.requests.length
+    expect(await sync(server, connection, later)).toEqual({ kind: 'done' })
+    expect(await countStored(db.glucose)).toBe(90)
+    const again = server.requests.length - before
+    const whole = before + again
+    expect(again).toBeLessThan(whole * 0.75)
+  })
+
+  test('leaves out old loop status when catching up', async () => {
+    const server = createMockNightscout({}, { now: NOW })
+    const connection = await addConnection(db, DRAFT, NOW)
+    await sync(server, connection)
+    const later = NOW + 90 * DAY
+    const status = (id: string, date: number, srvModified?: number) => ({ identifier: id, date, srvModified, openaps: { iob: { iob: 1 } } })
+    server.data = {
+      ...server.data,
+      devicestatus: [
+        status('old', later - 60 * DAY, later - 60 * DAY),
+        status('oldApi', later - 50 * DAY),
+        status('recent', later - 10 * DAY, later - 10 * DAY),
+        status('recentApi', later - 9 * DAY),
+      ],
+    }
+    await sync(server, connection, later)
+    expect((await storedRecords(db.status)).map((r) => r.key.split('|')[1]).sort()).toEqual(['recent', 'recentApi'])
   })
 
   test('misses nothing when many changes share one time', async () => {
@@ -243,7 +313,7 @@ describe('later syncs', () => {
     const connection = await addConnection(db, DRAFT, NOW)
     await sync(server, connection)
     expect(await countStored(db.glucose)).toBe(0)
-    await editConnection(db, connection, { ...DRAFT, token: '', importDays: 180 })
+    await editConnection(db, connection, { ...DRAFT, token: '', importDays: 180 }, 'delete')
     await sync(server, connection)
     expect(await countStored(db.glucose)).toBe(1)
   })

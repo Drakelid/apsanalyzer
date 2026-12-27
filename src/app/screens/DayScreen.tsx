@@ -151,6 +151,7 @@ function DayContent({ reply, f }: DayContentProps) {
         {connections.length > 1 && (
           <p className="small muted">
             Sources: {Object.entries(sources).map(([type, id]) => `${DATA_TYPES[type as keyof typeof DATA_TYPES]} from ${connections.find((c) => c.id === id)?.name ?? 'a removed connection'}`).join(', ')}.
+            Gaps in glucose are filled from other connections.
           </p>
         )}
       </Section>

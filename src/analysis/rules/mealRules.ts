@@ -93,19 +93,19 @@ export const bolusTiming: Rule = {
     if (missing) return missing
     // An earlier bolus could make early lows worse when food is absorbed slowly.
     const slowness = [slowMeals, earlyLowLateHigh].some((r) => r.evaluate(ctx).kind === 'found')
-    if (slowness || ctx.meals.some((m) => m.slow)) {
-      return { kind: 'suppressed', reason: 'slowAbsorption' }
-    }
+    if (slowness) return { kind: 'suppressed', reason: 'slowAbsorption' }
     const { earlyMin, minPerGroup, minDifference } = ctx.config.bolusTiming
     const withBolus = readableMeals(ctx.meals).flatMap((meal) =>
-      meal.bolusAt === null
+      meal.bolusAt === null || meal.slow
         ? []
         : [{ meal, early: meal.time - meal.bolusAt >= earlyMin * MINUTE }],
     )
     const early = withBolus.filter((m) => m.early).map((m) => m.meal)
     const later = withBolus.filter((m) => !m.early).map((m) => m.meal)
     if (early.length < minPerGroup || later.length < minPerGroup) {
-      return { kind: 'notEnoughData', reason: 'events' }
+      return ctx.meals.some((m) => m.slow)
+        ? { kind: 'suppressed', reason: 'slowAbsorption' }
+        : { kind: 'notEnoughData', reason: 'events' }
     }
     const rises = (meals: readonly MealWithCurve[]): readonly number[] => meals.map((m) => m.curve.rise)
     const difference = bootstrapDifference(rises(later), rises(early), median)

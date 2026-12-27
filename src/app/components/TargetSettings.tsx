@@ -6,6 +6,7 @@ import type { TargetKind, TargetProfile } from '../../analysis/types'
 import type { StoredTarget } from '../../data/db'
 import { dataChanged } from '../state/analysis'
 import { db, useFormatter } from '../state/database'
+import { ALL_DATES } from '../state/targets'
 import { todayHere } from '../state/today'
 import { formatShortDay, toMgdl } from '../text/format'
 import { TARGET_NAMES, targetRange } from '../text/targets'
@@ -57,7 +58,7 @@ export function TargetSettings() {
           {sorted.map((t) => (
             <li key={t.id} className="row">
               <span>
-                {TARGET_NAMES[t.targets.kind]}, {targetRange(t.targets, f)}, from {formatShortDay(t.startDay)}
+                {TARGET_NAMES[t.targets.kind]}, {targetRange(t.targets, f)}, {t.startDay === ALL_DATES ? 'for all dates' : `from ${formatShortDay(t.startDay)}`}
               </span>
               <button type="button" className="plain" onClick={() => remove(t)}>Remove</button>
             </li>

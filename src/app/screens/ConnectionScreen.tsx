@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { addConnection, DEFAULT_IMPORT_DAYS, editConnection, isSameSite, type ConnectionDraft } from '../../data/connections'
+import { addConnection, DEFAULT_IMPORT_DAYS, editConnection, isSameSite, type ConnectionDraft, type OldData } from '../../data/connections'
 import { getConnector } from '../../data/connectors/registry'
 import type { TestReport } from '../../data/connectors/types'
 import type { Connection } from '../../data/db'
 import { normalizeUrl } from '../../data/nightscout/client'
 import { readToken } from '../../data/secrets'
+import { summarizeConnection } from '../../data/store'
 import { removeConnection } from '../../data/sync'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { CorsHelp, TestResult } from '../components/ConnectionTest'
@@ -110,6 +111,39 @@ function RenameForm({ connection }: { readonly connection: Connection }) {
 
 const IMPORT_OPTIONS = [30, 90, 180, 365].map((days) => ({ value: String(days), label: `${days} days` }))
 
+interface SaveButtonsProps {
+  readonly passed: boolean
+  /** The connection holds data that came from another address. */
+  readonly hasOldData: boolean
+  readonly isBusy: boolean
+  readonly onSave: (oldData: OldData) => void
+}
+
+function SaveButtons({ passed, hasOldData, isBusy, onSave }: SaveButtonsProps) {
+  if (!hasOldData) {
+    return (
+      <div className="row">
+        <button type="button" className={passed ? 'primary' : undefined} disabled={isBusy} onClick={() => onSave('keep')}>
+          {passed ? 'Save and sync' : 'Save without syncing'}
+        </button>
+      </div>
+    )
+  }
+  return (
+    <Notice kind="note">
+      <p>
+        <strong>Is this the same site?</strong> The data in this connection came from another address.
+        Keep it only if your site has moved. With two different sites, their insulin and carbs would
+        be added together.
+      </p>
+      <div className="row">
+        <button type="button" disabled={isBusy} onClick={() => onSave('keep')}>My site has moved, keep the data</button>
+        <button type="button" disabled={isBusy} onClick={() => onSave('delete')}>Another site, delete the old data</button>
+      </div>
+    </Notice>
+  )
+}
+
 interface NightscoutFormProps {
   readonly connection: Connection | null
 }
@@ -122,6 +156,7 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
   const [importDays, setImportDays] = useState(String(connection?.importDays ?? DEFAULT_IMPORT_DAYS))
   const [isBusy, setIsBusy] = useState(false)
   const [report, setReport] = useState<TestReport | null>(null)
+  const [hasOldData, setHasOldData] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   /** A test says nothing about values that were changed after it. */
@@ -138,11 +173,11 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
     importDays: Number(importDays),
   })
 
-  const save = async (isDraft: boolean): Promise<void> => {
+  const save = async (isDraft: boolean, oldData: OldData): Promise<void> => {
     const now = Date.now()
     let saved = connection
     if (connection === null) saved = await addConnection(db, draft(isDraft), now)
-    else await editConnection(db, connection, draft(isDraft))
+    else await editConnection(db, connection, draft(isDraft), oldData)
     dataChanged()
     navigate('connections')
     const current = saved === null ? undefined : await db.connections.get(saved.id)
@@ -179,6 +214,8 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
       return
     }
     const result = await getConnector('nightscout').test({ url: normalizeUrl(url) ?? '', token: used }, Date.now())
+    const isMoved = connection !== null && normalizeUrl(url) !== connection.url
+    setHasOldData(isMoved && (await summarizeConnection(db, connection.id)).records > 0)
     setReport(result)
   }
 
@@ -210,11 +247,12 @@ function NightscoutForm({ connection }: NightscoutFormProps) {
       {report !== null && (
         <>
           <TestResult report={report} />
-          <div className="row">
-            {report.passed
-              ? <button type="button" className="primary" disabled={isBusy} onClick={() => void attempt(() => save(false))}>Save and sync</button>
-              : <button type="button" disabled={isBusy} onClick={() => void attempt(() => save(true))}>Save without syncing</button>}
-          </div>
+          <SaveButtons
+            passed={report.passed}
+            hasOldData={hasOldData}
+            isBusy={isBusy}
+            onSave={(oldData) => void attempt(() => save(!report.passed, oldData))}
+          />
         </>
       )}
       <CorsHelp isOpen={report?.checks.some((c) => c.id === 'reachable' && c.result === 'failed') ?? false} />

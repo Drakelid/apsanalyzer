@@ -63,16 +63,20 @@ interface PeriodFieldsProps {
 
 const MAX_DAYS = 366
 
-/** Two dates that always form a valid period. */
+/**
+ * Two dates that always form a valid period. Typing "12" as the month passes through January, so the
+ * other date is always worked out from the period as it was when the typing began.
+ */
 export function PeriodFields({ period, onChange }: PeriodFieldsProps) {
+  const [before, setBefore] = useState<Period | null>(null)
   const change = (key: keyof Period, day: DayNumber): void => {
-    const next = { ...period, [key]: day }
+    const next = { ...(before ?? period), [key]: day }
     const startDay = key === 'endDay' ? Math.min(next.startDay, day) : next.startDay
     const endDay = key === 'startDay' ? Math.max(next.endDay, day) : next.endDay
     onChange({ startDay: Math.max(startDay, endDay - MAX_DAYS + 1), endDay })
   }
   return (
-    <div className="columns">
+    <div className="columns" onFocus={() => setBefore(period)} onBlur={() => setBefore(null)}>
       <DateField label="First day" value={period.startDay} onChange={(day) => change('startDay', day)} />
       <DateField label="Last day" value={period.endDay} onChange={(day) => change('endDay', day)} />
     </div>

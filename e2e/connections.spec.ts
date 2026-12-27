@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import { createMockNightscout } from '../src/data/testing/mockNightscout'
 import { nightscoutData, serveNightscout, SITE, startDemo, TOKEN, watch } from './helpers'
 
 test.use({ serviceWorkers: 'block' })
@@ -92,12 +93,14 @@ test('imports a file after the columns are confirmed', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('checkbox', { name: /not for treatment decisions/ }).check()
   await page.getByRole('button', { name: 'Import a file' }).click()
+  // The first screen has a field for a backup file, which must not be taken for this one.
+  await expect(page.getByRole('heading', { level: 1, name: 'Import a file' })).toBeVisible()
   const start = Date.now() - 6 * 86_400_000
   const rows = Array.from({ length: 1600 }, (_, i) => {
     const time = new Date(start + i * 5 * 60_000)
     return `${time.toISOString().slice(0, 16).replace('T', ' ')},${(7 + 2 * Math.sin(i / 40)).toFixed(1)}`
   })
-  await page.getByLabel('File').setInputFiles({
+  await page.getByLabel('File', { exact: true }).setInputFiles({
     name: 'export.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(['Timestamp,Glucose (mmol/L)', ...rows].join('\n')),
@@ -153,4 +156,26 @@ test('deleting everything leaves nothing behind', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Try with demo data' })).toBeVisible()
   await expect(page.getByText('The browser has deleted this app’s data.')).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
+})
+
+test('asks whether a site has moved before two histories are mixed', async ({ page, context }, info) => {
+  const other = 'https://other.example.test'
+  await serveNightscout(context, nightscoutData(Date.now()), true)
+  await serveNightscout(context, createMockNightscout({}, { now: Date.now(), token: TOKEN }), true, other)
+  await openForm(page)
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Save and sync' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+
+  await page.getByRole('link', { name: /Nightscout.*records/ }).click()
+  await page.getByLabel('Address of your Nightscout site').fill(other)
+  await page.getByLabel('Access token').fill(TOKEN)
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await expect(page.getByText('Is this the same site?')).toBeVisible()
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-moved-site.png`, fullPage: true })
+  await expect(page.getByRole('button', { name: 'Save and sync' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Another site, delete the old data' }).click()
+  await expect(page.getByText(/Synced \d+ min ago/)).toBeVisible()
+  await expect(page.getByText('no glucose data')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Nightscout.*records/ })).toHaveCount(0)
 })

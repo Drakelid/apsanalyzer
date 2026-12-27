@@ -199,7 +199,7 @@ export function Heatmap({ days, targets, f }: HeatmapProps) {
       <figcaption>{heatmapSummary(days, f)}</figcaption>
       <ChartTable
         columns={['Day', ...HOURS.map((hour) => formatClock(hour * 60))]}
-        rows={days.map((d) => ({ name: formatDay(d.day), cells: d.hours.map((v) => (v === null ? '–' : f.value(v))) }))}
+        rows={days.map((d) => ({ name: formatDay(d.day), href: dayPath(d.day), cells: d.hours.map((v) => (v === null ? '–' : f.value(v))) }))}
       />
     </figure>
   )

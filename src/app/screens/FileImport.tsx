@@ -92,6 +92,7 @@ const COLUMNS = [
   { key: 'time', label: 'Date and time' },
   { key: 'glucose', label: 'Glucose' },
   { key: 'insulin', label: 'Insulin' },
+  { key: 'longActing', label: 'Long-acting insulin' },
   { key: 'carbs', label: 'Carbs' },
 ] as const
 
@@ -175,7 +176,7 @@ function BatchPreview({ batch, onSave }: BatchPreviewProps) {
   }
   const describe = (r: DataRecord): string => {
     if (r.kind === 'glucose') return f.glucose(r.value.mgdl)
-    if (r.kind === 'bolus') return `${r.value.units} U insulin`
+    if (r.kind === 'bolus') return `${r.value.units} U ${r.value.isBasal ? 'long-acting ' : ''}insulin`
     if (r.kind === 'carbs') return `${r.value.grams} g carbs`
     return 'other'
   }

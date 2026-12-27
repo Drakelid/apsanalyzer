@@ -1,5 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { AnalysisReply, AnalysisRequest, ReplyFor, WorkerResponse } from './protocol'
+import { createQueue } from './queue'
 
 interface Waiting {
   readonly resolve: (reply: AnalysisReply) => void
@@ -40,6 +41,8 @@ function run(request: AnalysisRequest): Promise<AnalysisReply> {
   })
 }
 
+const enqueue = createQueue(run)
+
 /** Counts changes to the data. Results are kept until the next change. */
 let revision = 0
 const listeners = new Set<() => void>()
@@ -61,7 +64,7 @@ function runOnce(request: AnalysisRequest): Promise<AnalysisReply> {
   const store = results
   const known = store.get(key)
   if (known !== undefined) return known
-  const result = run(request)
+  const result = enqueue(key, request)
   store.set(key, result)
   // A failure is not kept, so that the next attempt starts fresh.
   result.catch(() => store.delete(key))
@@ -80,7 +83,11 @@ interface Settled<T> {
   readonly state: AnalysisState<T>
 }
 
-/** Runs an analysis in the worker. While data changes, the previous result stays on screen. */
+/**
+ * Runs an analysis in the worker. While data changes, the previous result stays on screen. A result
+ * that is already outdated is still shown when it is newer than that, because during a long import
+ * the data can change again before each analysis is done.
+ */
 export function useAnalysis<R extends AnalysisRequest>(
   request: R,
 ): AnalysisState<ReplyFor<R['kind']>> {
@@ -88,18 +95,25 @@ export function useAnalysis<R extends AnalysisRequest>(
   const key = JSON.stringify(request)
   const [settled, setSettled] = useState<Settled<ReplyFor<R['kind']>> | null>(null)
 
+  const wanted = useRef<string | null>(null)
+
   useEffect(() => {
-    let isCurrent = true
+    wanted.current = key
+    return () => {
+      wanted.current = null
+    }
+  }, [key])
+
+  useEffect(() => {
     const finish = (state: AnalysisState<ReplyFor<R['kind']>>): void => {
-      if (isCurrent) setSettled({ key, revision: current, state })
+      if (wanted.current !== key) return
+      setSettled((shown) =>
+        shown?.key === key && shown.revision > current ? shown : { key, revision: current, state })
     }
     runOnce(JSON.parse(key) as R).then(
       (reply) => finish({ status: 'ready', data: reply as ReplyFor<R['kind']> }),
       () => finish({ status: 'failed' }),
     )
-    return () => {
-      isCurrent = false
-    }
   }, [key, current])
 
   if (settled === null || settled.key !== key) return { status: 'loading' }

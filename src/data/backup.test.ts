@@ -55,7 +55,7 @@ test('leaves the address and token of a connection that already exists alone', a
     connectorId: 'nightscout', name: 'Home', url: 'https://new.example', token: 'reader-new',
     savesToken: false, importDays: 30, isDraft: false,
   } as const
-  await editConnection(source, connection, moved)
+  await editConnection(source, connection, moved, 'delete')
   await restoreBackup(source, backup, PASSWORD)
   expect((await source.connections.get(connection.id))?.url).toBe('https://new.example')
   expect(await readToken(source, connection.id)).toBe('reader-new')

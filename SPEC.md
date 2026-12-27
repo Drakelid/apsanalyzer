@@ -112,7 +112,7 @@ AAPS keeps its database in private storage. Its documentation says the database 
 | Boluses can carry an insulin configuration (`iCfg`), including concentration | Keep the concentration, and warn when it is not U100. Confirm units with a non-U100 fixture before relying on totals |
 | A bolus can be flagged `isBasalInsulin` | Count as basal in the basal/bolus split |
 | Records carry `utcOffset` | Use it for local time of day, so travel and daylight saving changes do not shift patterns |
-| Two uploaders can send the same glucose reading | Keep one source per time slot and let the user choose the preferred one |
+| Two uploaders can send the same glucose reading | Keep one reading per time slot. Within a connection, the uploader with the most readings is used and others fill its gaps. Between connections, the user chooses (section 4.6) |
 
 ### 4.5 Exercise and sleep (version 1.1)
 
@@ -133,6 +133,7 @@ The **Connections** screen is where users set up everything the app reads from. 
 
 - Each connection shows its status, last successful sync, newest record, number of records and skipped records.
 - Users can rename, pause, test again, edit, sync now or remove a connection. When removing, they choose whether to keep the imported data.
+- When the address of a connection changes, the app asks whether the same site has moved. If not, the data from the old address is deleted, because doses from two sites in one connection would be added together.
 - Users can add several connections, including two Nightscout sites.
 - Saved tokens and passwords are never shown again, only replaced.
 
@@ -140,7 +141,7 @@ The **Connections** screen is where users set up everything the app reads from. 
 
 - For each data type (glucose, insulin, carbs, profiles, loop status) the user picks one main source. The app suggests the oldest connection that is still updated, meaning that its newest record is at most 2 days older than the newest one from any source. Profiles follow the insulin source unless the user chooses otherwise.
 - Other sources only fill gaps in glucose. Insulin and carbs are never merged from two sources, because a duplicated dose would make totals and insights wrong.
-- Every record keeps its source, and the day view can show it.
+- Every record keeps its source. With more than one connection, the day view names the main source of each data type.
 
 **What the user gets**
 
@@ -398,7 +399,7 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 | **Reports** | Time in range, AGP, daily profiles, heatmap, calendar, trends, lows and highs, insulin, meals. See section 7.1 |
 | **Compare** | Two periods side by side. Profile changes are offered as ready-made split points |
 | **Health context** | Pregnancy mode, slow absorption, other dated periods such as illness, and tags for single meals |
-| **Settings** | Unit, targets, meal periods, backup and restore, export, delete all data |
+| **Settings** | Unit, targets, meal periods, backup and restore, delete all data. The PDF report has its own screen under More |
 
 - Periods are 7, 14, 30 and 90 days, or custom. The default is 14.
 - There are no notifications in version 1. A weekly summary is shown the first time the app is opened each week.

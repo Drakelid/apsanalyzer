@@ -26,6 +26,7 @@ export interface ColumnMapping {
   readonly time: number | null
   readonly glucose: number | null
   readonly insulin: number | null
+  readonly longActing: number | null
   readonly carbs: number | null
   readonly unit: GlucoseUnit
   readonly order: DateOrder
@@ -40,6 +41,9 @@ const HIGH_MGDL = 401
 const TIME_HEADER = /time ?stamp|date ?time|\btime\b|\bdate\b|tidspunkt|dato|tid\b/i
 const GLUCOSE_HEADERS = [/historic glucose/i, /glucose value/i, /\bsgv\b/i, /glucose|glukose|blodsukker|\bbg\b/i]
 const INSULIN_HEADERS = [/rapid.?acting insulin \(units\)/i, /insulin value/i, /insulin|bolus/i]
+/** LibreView has a column of its own for long-acting insulin, and others for text such as "yes". */
+const LONG_ACTING_HEADERS = [/long.?acting insulin.*\(units\)/i, /^long.?acting/i]
+const NOT_MEAL_INSULIN = /long.?acting|non.?numeric/i
 /** Dexcom Clarity puts all insulin in one column, and the kind of insulin in this one. */
 const SUBTYPE_HEADER = /event subtype/i
 const CARB_HEADERS = [/carb.*\(gram/i, /carb value/i, /carb|karbo/i]
@@ -94,9 +98,13 @@ export function parseFile(text: string): ParsedFile {
   return { kind: 'table', headers, rows: rows.slice(start + 1) }
 }
 
-function findHeader(headers: readonly string[], patterns: readonly RegExp[]): number | null {
+function findHeader(
+  headers: readonly string[],
+  patterns: readonly RegExp[],
+  excluded?: RegExp,
+): number | null {
   for (const pattern of patterns) {
-    const index = headers.findIndex((h) => pattern.test(h))
+    const index = headers.findIndex((h) => pattern.test(h) && excluded?.test(h) !== true)
     if (index >= 0) return index
   }
   return null
@@ -120,7 +128,8 @@ export function suggestMapping(file: TableFile): ColumnMapping {
   return {
     time,
     glucose,
-    insulin: findHeader(headers, INSULIN_HEADERS),
+    insulin: findHeader(headers, INSULIN_HEADERS, NOT_MEAL_INSULIN),
+    longActing: findHeader(headers, LONG_ACTING_HEADERS),
     carbs: findHeader(headers, CARB_HEADERS),
     unit: isMmol ? 'mmol' : 'mgdl',
     order: time === null ? 'ymd' : guessOrder(rows.slice(0, 500).map((r) => r[time] ?? '')),
@@ -162,8 +171,9 @@ export function tableRecords(
   for (const row of file.rows) {
     const mgdl = readGlucose(cell(row, mapping.glucose), mapping.unit)
     const units = readNumber(cell(row, mapping.insulin))
+    const longActing = readNumber(cell(row, mapping.longActing))
     const grams = readNumber(cell(row, mapping.carbs))
-    if (mgdl === null && units === null && grams === null) continue
+    if (mgdl === null && units === null && longActing === null && grams === null) continue
     const read = readTime(cell(row, mapping.time) ?? '', reader)
     if (read === null) {
       skipped++
@@ -175,13 +185,17 @@ export function tableRecords(
       const key = recordKey(connectionId, `g-${time}`)
       records.push({ ...base, key, kind: 'glucose', value: { time, mgdl, device: 'file' } })
     }
-    if (units !== null && units > 0) {
-      const isBasal = /long/i.test(cell(row, subtype) ?? '')
+    const doses = [
+      { id: 'i', units, isBasal: /long/i.test(cell(row, subtype) ?? '') },
+      { id: 'l', units: longActing, isBasal: true },
+    ]
+    for (const dose of doses) {
+      if (dose.units === null || dose.units <= 0) continue
       records.push({
         ...base,
-        key: keyFor(`i-${time}-${units}`),
+        key: keyFor(`${dose.id}-${time}-${dose.units}`),
         kind: 'bolus',
-        value: { time, units, type: 'manual', isBasal, concentration: 1 },
+        value: { time, units: dose.units, type: 'manual', isBasal: dose.isBasal, concentration: 1 },
       })
     }
     if (grams !== null && grams > 0) {

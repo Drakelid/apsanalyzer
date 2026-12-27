@@ -3,7 +3,7 @@ import type { AppDatabase, Connection } from './db'
 import { normalizeUrl } from './nightscout/client'
 import type { RecordBatch } from './records'
 import { deleteToken, readToken, saveToken } from './secrets'
-import { dataTables, storeBatch } from './store'
+import { dataTables, deleteRecords, storeBatch } from './store'
 
 export const DEFAULT_IMPORT_DAYS = 90
 export const DEMO_CONNECTION_ID = 'demo'
@@ -66,17 +66,30 @@ async function updateToken(
   if (current !== null) await saveToken(db, connection.id, current, draft.savesToken)
 }
 
+/**
+ * What happens to the imported data when the address changes. Records of two different sites in one
+ * connection would add up insulin and carbs from both, so data is only kept for a site that moved.
+ */
+export type OldData = 'keep' | 'delete'
+
 /** An empty token keeps the one that is already saved, unless the connection moves to another site. */
 export async function editConnection(
   db: AppDatabase,
   connection: Connection,
   draft: ConnectionDraft,
+  oldData: OldData,
 ): Promise<void> {
   const url = normalizeUrl(draft.url) ?? draft.url.trim()
   await updateToken(db, connection, draft)
-  await db.transaction('rw', db.connections, db.syncStates, async () => {
-    // Another address is another history, so the import starts again.
-    if (url !== connection.url) await db.syncStates.delete(connection.id)
+  await db.transaction('rw', [db.connections, db.syncStates, ...dataTables(db)], async () => {
+    if (url !== connection.url) {
+      // Another address is another history, so the import starts again.
+      await db.syncStates.delete(connection.id)
+      if (oldData === 'delete') {
+        await deleteRecords(db, connection.id)
+        await db.connections.update(connection.id, { lastSuccess: null, skipped: 0 })
+      }
+    }
     await db.connections.update(connection.id, {
       name: draft.name,
       url,

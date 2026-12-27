@@ -40,6 +40,8 @@ const OVERLAP_MS: Readonly<Record<Synced, number>> = {
   treatments: 2 * DAY,
   devicestatus: 6 * HOUR,
 }
+/** After a long absence, this much is read and saved at a time. */
+const CATCH_UP_MS = 3 * DAY
 /** The version AAPS needs. Older sites may still work. */
 const RECOMMENDED_VERSION = [15, 0, 9] as const
 
@@ -61,10 +63,13 @@ function parseState(state: SyncState | null): State | null {
   return parsed.success ? parsed.data : null
 }
 
+/** The oldest time that is of interest in a collection. */
+function oldestOf(collection: Synced, now: number): number {
+  return collection === 'devicestatus' ? now - MAX_STATUS_DAYS * DAY : -Infinity
+}
+
 function startOf(state: State, collection: Synced, now: number): number {
-  return collection === 'devicestatus'
-    ? Math.max(state.importFrom, now - MAX_STATUS_DAYS * DAY)
-    : state.importFrom
+  return Math.max(state.importFrom, oldestOf(collection, now))
 }
 
 function withCollection(state: State, id: Synced, change: Partial<State['collections'][Synced]>): State {
@@ -124,7 +129,7 @@ async function* readChanges(
   let state = initial
   for (const id of COLLECTIONS) {
     for (;;) {
-      const { cursor } = state.collections[id]
+      const cursor = Math.max(state.collections[id].cursor, oldestOf(id, request.now))
       const page = await client.history(id, cursor)
       const times = modifiedTimes(page.documents)
       if (times.length === 0) break
@@ -140,6 +145,29 @@ async function* readChanges(
     }
   }
   return state
+}
+
+/** Reads the time since the last sync again by date, oldest first, for documents without a change time. */
+async function* readRecent(
+  client: NightscoutClient,
+  { connectionId, now }: SyncRequest,
+  initial: State,
+): AsyncGenerator<SyncStep, State> {
+  let state = initial
+  const start = Math.min(now, state.lastRun)
+  for (let from = start; ; from += CATCH_UP_MS) {
+    const to = from + CATCH_UP_MS
+    const isLast = to >= now
+    for (const id of COLLECTIONS) {
+      const since = Math.max(from === start ? from - OVERLAP_MS[id] : from, oldestOf(id, now))
+      const until = isLast ? now + DAY : to
+      if (since >= until) continue
+      const documents = await client.search(id, since, until)
+      yield { batch: mapDocuments(connectionId, id, documents), state, progress: 1 }
+    }
+    if (isLast) return state
+    state = { ...state, lastRun: to }
+  }
 }
 
 function joinBatches(batches: readonly RecordBatch[]): RecordBatch {
@@ -199,13 +227,7 @@ async function* fetchChanges(client: NightscoutClient, request: SyncRequest): As
   state = yield* importHistory(client, request, state)
   state = yield* readChanges(client, request, state)
 
-  if (saved !== null) {
-    for (const id of COLLECTIONS) {
-      const from = Math.min(now, saved.lastRun) - OVERLAP_MS[id]
-      const documents = await client.search(id, from, now + DAY)
-      yield { batch: mapDocuments(connectionId, id, documents), state, progress: 1 }
-    }
-  }
+  if (saved !== null) state = yield* readRecent(client, request, state)
   yield { batch: EMPTY_BATCH, state: { ...state, lastRun: now }, progress: 1 }
 }
 

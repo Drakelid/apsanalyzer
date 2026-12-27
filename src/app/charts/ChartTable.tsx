@@ -3,6 +3,8 @@ interface TableRow {
   readonly key?: number
   readonly name: string
   readonly cells: readonly string[]
+  /** Where the name of the row leads. */
+  readonly href?: string
 }
 
 interface ChartTableProps {
@@ -26,7 +28,7 @@ export function ChartTable({ columns, rows }: ChartTableProps) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.key ?? row.name}>
-                <th scope="row">{row.name}</th>
+                <th scope="row">{row.href === undefined ? row.name : <a href={row.href}>{row.name}</a>}</th>
                 {row.cells.map((cell, i) => <td key={columns[i + 1]} className="number">{cell}</td>)}
               </tr>
             ))}
