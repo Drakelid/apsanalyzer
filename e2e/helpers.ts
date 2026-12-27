@@ -8,6 +8,7 @@ const DAY = 86_400_000
 
 export const SCREENS = [
   { path: '', heading: 'Overview' },
+  { path: 'reports', heading: 'Reports' },
   { path: 'reports/range', heading: 'Time in range' },
   { path: 'reports/agp', heading: 'Typical day (AGP)' },
   { path: 'reports/statistics', heading: 'Statistics' },

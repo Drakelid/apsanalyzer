@@ -1,3 +1,20 @@
+/* The PDF is made with the browser's own print function. */
+
+@page {
+  size: A4;
+  margin: 14mm;
+}
+
+.print-only {
+  display: none;
+}
+
+.report-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
 @media print {
   :root,
   :root:not([data-theme='light']),
@@ -45,7 +62,8 @@
 
   .no-print,
   .tabs,
-  .status-line,
+  .top-bar,
+  .back,
   .readout,
   .chart details {
     display: none;
@@ -55,7 +73,8 @@
     display: block;
   }
 
-  main {
+  main,
+  .back + main {
     padding: 0;
   }
 

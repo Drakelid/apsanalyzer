@@ -38,9 +38,11 @@ interface AgpChartProps {
   readonly second?: Agp
   /** Times of day to point out, in minutes. */
   readonly highlight?: readonly (readonly [number, number])[]
+  /** Leaves out the table, where the full report is one step away. */
+  readonly isBrief?: boolean
 }
 
-export function AgpChart({ agp, targets, f, second, highlight = [] }: AgpChartProps) {
+export function AgpChart({ agp, targets, f, second, highlight = [], isBrief = false }: AgpChartProps) {
   const [minute, setMinute] = useState<number | null>(null)
   const all = [...agp.slots, ...(second?.slots ?? [])]
   const highest = Math.max(targets.upper, ...all.map((s) => s.p95 ?? s.p75 ?? 0))
@@ -102,7 +104,7 @@ export function AgpChart({ agp, targets, f, second, highlight = [] }: AgpChartPr
         <li><span className="swatch bg-target" />Target range</li>
       </ul>
       <figcaption>{summary}</figcaption>
-      <AgpTable agp={agp} second={second} f={f} />
+      {!isBrief && <AgpTable agp={agp} second={second} f={f} />}
     </figure>
   )
 }

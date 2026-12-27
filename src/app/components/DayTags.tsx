@@ -38,7 +38,7 @@ export function DayTags({ detail, minuteOf, tags, onChange }: DayTagsProps) {
           Exercise at {formatClock(minuteOf(t.time))}
         </Checkbox>
       ))}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); addExercise() }}>
+      <form className="row at-bottom" onSubmit={(e) => { e.preventDefault(); addExercise() }}>
         <Field label="Exercise started at">
           {(ids) => <input {...ids} type="time" value={clock} onChange={(e) => setClock(e.target.value)} />}
         </Field>

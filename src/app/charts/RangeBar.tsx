@@ -47,17 +47,47 @@ const GOAL_KEYS = [
   { key: 'veryHigh', name: 'Very high', sign: 'below' },
 ] as const
 
+function Bar({ metrics }: ThinRangeBarProps) {
+  return (
+    <div className="range-bar" aria-hidden="true">
+      {metrics.bands.filter((b) => b.percent > 0).map((b) => (
+        <span key={b.id} className={`bg-${b.id}`} style={{ flexGrow: b.percent }} />
+      ))}
+    </div>
+  )
+}
+
+/** The bar with only the shares outside the range, for places where the full table is further down. */
+export function RangeSummary({ metrics }: ThinRangeBarProps) {
+  const shares = formatShares(metrics.bands.map((b) => b.percent))
+  const outside = metrics.bands.filter((b) => b.id !== 'inRange' && b.percent > 0)
+  const goals = GOAL_KEYS.map(({ key }) => goalStatus(metrics, key)).filter((status) => status !== 'none')
+  const met = goals.filter((status) => status === 'met').length
+  return (
+    <div className="stack">
+      <Bar metrics={metrics} />
+      <ul className="legend" aria-label="Outside the range">
+        {outside.map((b) => (
+          <li key={b.id}>
+            <span className={`swatch bg-${b.id}`} />{BAND_NAMES[b.id]} {shares[metrics.bands.indexOf(b)]}
+          </li>
+        ))}
+        {goals.length > 0 && <li className="muted">{met} of {goals.length} goals met</li>}
+      </ul>
+    </div>
+  )
+}
+
 /** Time in range with percentages, time per day and goals. */
-export function RangeBar({ metrics, f, showsTime = true }: RangeBarProps) {
+export function RangeBar(props: RangeBarProps) {
+  return <div className="stack"><Bar metrics={props.metrics} /><RangeTable {...props} /></div>
+}
+
+export function RangeTable({ metrics, f, showsTime = true }: RangeBarProps) {
   const shares = formatShares(metrics.bands.map((b) => b.percent))
   const goals = GOAL_KEYS.filter(({ key }) => goalStatus(metrics, key) !== 'none')
   return (
     <div className="stack">
-      <div className="range-bar" aria-hidden="true">
-        {metrics.bands.filter((b) => b.percent > 0).map((b) => (
-          <span key={b.id} className={`bg-${b.id}`} style={{ flexGrow: b.percent }} />
-        ))}
-      </div>
       <div className="table-wrap">
         <table>
           <caption className="visually-hidden">Time in each glucose range</caption>

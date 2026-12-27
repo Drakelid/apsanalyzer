@@ -52,10 +52,13 @@ const enqueue = createQueue(run)
 let revision = 0
 const listeners = new Set<() => void>()
 let results = new Map<string, Promise<AnalysisReply>>()
+/** The finished ones, so that a screen opened again is complete at once. */
+let finished = new Map<string, AnalysisReply>()
 
 export function dataChanged(): void {
   revision++
   results = new Map()
+  finished = new Map()
   listeners.forEach((listener) => listener())
 }
 
@@ -67,12 +70,13 @@ function subscribe(listener: () => void): () => void {
 function runOnce(request: AnalysisRequest): Promise<AnalysisReply> {
   const key = JSON.stringify(request)
   const store = results
+  const done = finished
   const known = store.get(key)
   if (known !== undefined) return known
   const result = enqueue(key, request)
   store.set(key, result)
   // A failure is not kept, so that the next attempt starts fresh.
-  result.catch(() => store.delete(key))
+  result.then((reply) => done.set(key, reply), () => store.delete(key))
   return result
 }
 
@@ -121,7 +125,10 @@ export function useAnalysis<R extends AnalysisRequest>(
     )
   }, [key, current])
 
-  if (settled === null || settled.key !== key) return { status: 'loading' }
+  if (settled === null || settled.key !== key) {
+    const known = finished.get(key) as ReplyFor<R['kind']> | undefined
+    return known === undefined ? { status: 'loading' } : { status: 'ready', data: known }
+  }
   // "No data" from before an import must not be shown while the imported data is being read.
   const { state } = settled
   const isOutdated = settled.revision !== current

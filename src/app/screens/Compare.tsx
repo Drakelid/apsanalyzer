@@ -49,8 +49,10 @@ function CompareForm({ today, changes }: CompareFormProps) {
           </div>
         </Section>
       )}
-      <Section title="First period"><PeriodFields period={before} onChange={setBefore} /></Section>
-      <Section title="Second period"><PeriodFields period={after} onChange={setAfter} /></Section>
+      <div className="split even">
+        <Section title="First period"><PeriodFields period={before} onChange={setBefore} /></Section>
+        <Section title="Second period"><PeriodFields period={after} onChange={setAfter} /></Section>
+      </div>
       {overlaps
         ? <Notice kind="note"><p>The two periods share some days. Choose periods that do not overlap.</p></Notice>
         : <CompareResult before={before} after={after} f={f} />}

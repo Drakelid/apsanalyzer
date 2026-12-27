@@ -11,10 +11,11 @@ import { BasalChart, Heatmap, MealChart, OverlayChart, TrendChart } from '../cha
 import { PeriodPicker, usePeriod } from '../components/period'
 import { StoppedNotice } from '../components/StoppedNotice'
 import { DataQuality, RangeChange, StatList } from '../components/stats'
-import { LoadFailed, Loading, NoData, Notice, Screen, Section, Segments, Select } from '../components/ui'
+import { LoadFailed, Loading, NO_INTRO_YET, NoData, Notice, Screen, Section, Segments, Select } from '../components/ui'
 import { useAnalysis } from '../state/analysis'
 import { useFormatter, usePreferences } from '../state/database'
 import { navigate, pathTo } from '../state/router'
+import { REPORTS, type ReportId } from '../text/reports'
 import type { ReportReply } from '../state/protocol'
 import {
   formatClock, formatDay, formatDuration, formatPercent, formatPeriod, formatUnits, plural, type Formatter,
@@ -22,20 +23,7 @@ import {
 import { CAVEATS } from '../text/insights'
 import { TARGET_NAMES, targetRange } from '../text/targets'
 
-const REPORTS = [
-  { value: 'range', label: 'Time in range' },
-  { value: 'agp', label: 'Typical day (AGP)' },
-  { value: 'statistics', label: 'Statistics' },
-  { value: 'days', label: 'Daily profiles' },
-  { value: 'overlay', label: 'Days on top of each other' },
-  { value: 'heatmap', label: 'Hours and days' },
-  { value: 'trends', label: 'Trends' },
-  { value: 'episodes', label: 'Lows and highs' },
-  { value: 'insulin', label: 'Insulin' },
-  { value: 'meals', label: 'Meals' },
-] as const
 
-type ReportId = (typeof REPORTS)[number]['value']
 
 interface ReportsProps {
   readonly report: string | undefined
@@ -48,17 +36,19 @@ export function Reports({ report }: ReportsProps) {
   const id: ReportId = REPORTS.find((r) => r.value === report)?.value ?? 'range'
   const title = REPORTS.find((r) => r.value === id)!.label
   return (
-    <Screen title={title}>
-      <Select<ReportId> label="Report" value={id} options={REPORTS} onChange={(next) => navigate('reports', next)} />
-      <PeriodPicker />
+    <Screen
+      title={title}
+      intro={state.status === 'ready' ? `${formatPeriod(state.data.report.period)}. ${coverageText(state.data.report)}` : NO_INTRO_YET}
+      controls={
+        <div className="controls">
+          <Select<ReportId> label="Report" value={id} options={REPORTS} onChange={(next) => navigate('reports', next)} />
+          <PeriodPicker />
+        </div>
+      }
+    >
       {state.status === 'loading' && <Loading />}
       {state.status === 'failed' && <LoadFailed />}
-      {state.status === 'ready' && (
-        <>
-          <p className="muted">{formatPeriod(state.data.report.period)}. {coverageText(state.data.report)}</p>
-          <ReportContent id={id} reply={state.data} f={f} />
-        </>
-      )}
+      {state.status === 'ready' && <ReportContent id={id} reply={state.data} f={f} />}
     </Screen>
   )
 }
@@ -135,8 +125,10 @@ function RangeReport({ report, f }: ContentProps) {
           )}
         </Section>
       ))}
-      <Section title="By time of day">{scope}<BreakdownTable blocks={report.blocks} nameOf={(id) => BLOCK_NAMES[id] ?? id} /></Section>
-      <Section title="By weekday">{scope}<BreakdownTable blocks={report.weekdays} nameOf={(id) => WEEKDAYS[Number(id)] ?? id} /></Section>
+      <div className="split even">
+        <Section title="By time of day">{scope}<BreakdownTable blocks={report.blocks} nameOf={(id) => BLOCK_NAMES[id] ?? id} /></Section>
+        <Section title="By weekday">{scope}<BreakdownTable blocks={report.weekdays} nameOf={(id) => WEEKDAYS[Number(id)] ?? id} /></Section>
+      </div>
     </>
   )
 }

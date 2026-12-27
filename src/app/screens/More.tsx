@@ -1,26 +1,19 @@
 import { InstallHint } from '../components/InstallHint'
+import { LinkList } from '../components/LinkList'
 import { Screen } from '../components/ui'
 import { pathTo } from '../state/router'
 
 const LINKS = [
-  { route: 'connections', name: 'Connections', note: 'Where your data comes from' },
-  { route: 'context', name: 'Health context', note: 'Slow absorption, illness' },
-  { route: 'print', name: 'Report for a clinic visit', note: 'Print, or save as PDF' },
-  { route: 'settings', name: 'Settings', note: 'Units, targets, backup, delete data' },
+  { href: pathTo('connections'), name: 'Connections', note: 'Where your data comes from' },
+  { href: pathTo('context'), name: 'Health context', note: 'Slow absorption, illness' },
+  { href: pathTo('print'), name: 'Report for a clinic visit', note: 'Print, or save as PDF' },
+  { href: pathTo('settings'), name: 'Settings', note: 'Units, targets, backup, delete data' },
 ]
 
 export function More() {
   return (
     <Screen title="More">
-      <ul className="items">
-        {LINKS.map((l) => (
-          <li key={l.route}>
-            <a className="item-link" href={pathTo(l.route)}>
-              <span><strong>{l.name}</strong><br /><span className="small muted">{l.note}</span></span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <LinkList links={LINKS} />
       <InstallHint />
       <p className="small muted">
         This app is not for treatment decisions. Discuss changes to your treatment with your care team.

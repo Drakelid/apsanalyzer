@@ -3,20 +3,28 @@ import { useId, type ReactNode } from 'react'
 interface ScreenProps {
   readonly title: string
   readonly intro?: ReactNode
+  /** Choices that apply to the whole screen. They stay in place while results load. */
+  readonly controls?: ReactNode
   readonly children: ReactNode
 }
 
-export function Screen({ title, intro, children }: ScreenProps) {
+export function Screen({ title, intro, controls, children }: ScreenProps) {
   return (
     <main>
       <header className="head">
-        <h1 tabIndex={-1}>{title}</h1>
-        {intro !== undefined && <div className="muted">{intro}</div>}
+        <div className="title">
+          <h1 tabIndex={-1}>{title}</h1>
+          {intro !== undefined && <div className="muted">{intro}</div>}
+        </div>
+        {controls}
       </header>
       {children}
     </main>
   )
 }
+
+/** Keeps the line under the title while results load, so that nothing below it moves. */
+export const NO_INTRO_YET = '\u00a0'
 
 interface SectionProps {
   readonly title: string
@@ -47,15 +55,17 @@ export function Notice({ kind = 'info', children, live = false }: NoticeProps) {
 interface FieldProps {
   readonly label: string
   readonly hint?: ReactNode
+  /** For a field that explains itself. Screen readers still read the label. */
+  readonly hidesLabel?: boolean
   readonly children: (ids: { readonly id: string; readonly 'aria-describedby': string | undefined }) => ReactNode
 }
 
-export function Field({ label, hint, children }: FieldProps) {
+export function Field({ label, hint, hidesLabel = false, children }: FieldProps) {
   const id = useId()
   const hintId = `${id}-hint`
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={hidesLabel ? 'visually-hidden' : undefined}>{label}</label>
       {hint !== undefined && <span id={hintId} className="small muted">{hint}</span>}
       {children({ id, 'aria-describedby': hint === undefined ? undefined : hintId })}
     </div>
@@ -127,7 +137,7 @@ interface LoadingProps {
 }
 
 export function Loading({ text = 'Working out the results…' }: LoadingProps) {
-  return <p className="muted" role="status">{text}</p>
+  return <p className="muted loading" role="status">{text}</p>
 }
 
 export function LoadFailed() {

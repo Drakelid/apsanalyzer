@@ -9,8 +9,9 @@ import { CheckList, InsightCard, VeryLowNotice } from '../components/insights'
 import { PeriodPicker, usePeriod } from '../components/period'
 import { StoppedNotice } from '../components/StoppedNotice'
 import { DataQuality, RangeChange, StatList } from '../components/stats'
-import { LoadFailed, Loading, NoData, Notice, Screen, Section } from '../components/ui'
-import { RangeBar } from '../charts/RangeBar'
+import { LoadFailed, Loading, NO_INTRO_YET, NoData, Notice, Screen, Section } from '../components/ui'
+import { AgpChart } from '../charts/AgpChart'
+import { RangeSummary, RangeTable } from '../charts/RangeBar'
 import { AfterBirthReminder, InsulinCheckNotice } from '../components/PregnancyInformation'
 import { useAnalysis } from '../state/analysis'
 import { PREGNANCY_MODE } from '../state/config'
@@ -37,8 +38,11 @@ export function Overview() {
   const state = useAnalysis({ kind: 'report', period })
   const f = useFormatter()
   return (
-    <Screen title="Overview" intro={state.status === 'ready' ? formatPeriod(state.data.report.period) : undefined}>
-      <PeriodPicker />
+    <Screen
+      title="Overview"
+      intro={state.status === 'ready' ? formatPeriod(state.data.report.period) : NO_INTRO_YET}
+      controls={<PeriodPicker />}
+    >
       {state.status === 'loading' && <Loading />}
       {state.status === 'failed' && <LoadFailed />}
       {state.status === 'ready' && <OverviewContent reply={state.data} f={f} />}
@@ -92,17 +96,39 @@ function Figures({ reply, f }: { readonly reply: ReportReply; readonly f: Format
             </p>
           )}
         </div>
-        <RangeBar metrics={metrics} f={f} />
+        <RangeSummary metrics={metrics} />
       </section>
       <DataQuality metrics={metrics} />
-      <WeeklySummary today={today} f={f} />
       <InsightList report={report} f={f} />
+      <WeeklySummary today={today} f={f} />
+      <div className="split">
+        <TypicalDay report={report} startDay={part.startDay} f={f} />
+        <Section title="Time in each range">
+          <RangeTable metrics={metrics} f={f} />
+        </Section>
+      </div>
       <Section title="Key figures">
         <StatList metrics={metrics} previous={report.previous} f={f} />
         {hasOtherConcentration && <p className="small muted">{CAVEATS.concentration}</p>}
       </Section>
       <BackupReminder />
     </>
+  )
+}
+
+interface TypicalDayProps extends ReportProps {
+  /** First day of the part of the period that the figures are for. */
+  readonly startDay: DayNumber
+}
+
+function TypicalDay({ report, startDay, f }: TypicalDayProps) {
+  const part = report.agp.find((p) => p.startDay === startDay)
+  if (part === undefined || part.agp.status === 'tooLittle') return null
+  return (
+    <Section title="Typical day">
+      <AgpChart agp={part.agp} targets={part.targets} f={f} isBrief />
+      <p><a href={pathTo('reports', 'agp')}>Open the report</a></p>
+    </Section>
   )
 }
 
@@ -225,14 +251,18 @@ function WeeklyCard({ monday, f }: { readonly monday: DayNumber; readonly f: For
   const change = report.previous === null ? null : metrics.inRange - report.previous.inRange
   return (
     <Notice>
-      <h2>Last week, {formatPeriod(report.period)}</h2>
-      <p>
-        {formatPercent(metrics.inRange)} in range
-        {change !== null && ` (${signedPoints(change)} from the week before)`}, mean{' '}
-        {f.glucose(metrics.mean)}, {report.lows.length === 1 ? '1 low' : `${report.lows.length} lows`}.
-      </p>
-      <div>
-        <button type="button" onClick={() => void changePreferences({ weeklySeen: monday })}>Close</button>
+      <div className="closable">
+        <div>
+          <h2>Last week, {formatPeriod(report.period)}</h2>
+          <p>
+            {formatPercent(metrics.inRange)} in range
+            {change !== null && ` (${signedPoints(change)} from the week before)`}, mean{' '}
+            {f.glucose(metrics.mean)}, {report.lows.length === 1 ? '1 low' : `${report.lows.length} lows`}.
+          </p>
+        </div>
+        <button type="button" className="plain" onClick={() => void changePreferences({ weeklySeen: monday })}>
+          Close<span className="visually-hidden"> the weekly summary</span>
+        </button>
       </div>
     </Notice>
   )

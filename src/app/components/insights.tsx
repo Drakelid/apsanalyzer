@@ -17,12 +17,14 @@ interface InsightCardProps {
 export function InsightCard({ insight, f }: InsightCardProps) {
   const { title, finding } = insightText(insight, f)
   return (
-    <a className="insight" href={pathTo('insight', insight.key)}>
-      <span className={`kind ${insight.category}`}>{CATEGORIES[insight.category]}</span>
+    <a className="insight opens" href={pathTo('insight', insight.key)}>
+      <div className="insight-head">
+        <span className={`kind ${insight.category}`}>{CATEGORIES[insight.category]}</span>
+        <span className="small muted">Confidence: {CONFIDENCE[insight.confidence].toLowerCase()}</span>
+      </div>
       <h3>{title}</h3>
       <p>{finding}</p>
       {insight.safetyNotes.map((id) => <p key={id}><strong>{safetyText(id, f)}</strong></p>)}
-      <p className="small muted">Confidence: {CONFIDENCE[insight.confidence]}</p>
     </a>
   )
 }

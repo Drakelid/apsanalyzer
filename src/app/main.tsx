@@ -5,6 +5,8 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { prepareAnalysis } from './state/analysis'
 import './styles.css'
+import './controls.css'
+import './content.css'
 import './charts.css'
 import './print.css'
 

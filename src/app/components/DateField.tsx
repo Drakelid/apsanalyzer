@@ -7,6 +7,7 @@ import { Field } from './ui'
 interface DateFieldProps {
   readonly label: string
   readonly hint?: ReactNode
+  readonly hidesLabel?: boolean
   readonly value: DayNumber | null
   /** Ten years back and today, unless given. */
   readonly min?: DayNumber
@@ -20,7 +21,7 @@ interface DateFieldProps {
  * Browsers report every key as a new date, such as the year 0002 on the way to 2026. What is typed
  * stays in the field, and only a date within the limits is passed on.
  */
-export function DateField({ label, hint, value, min, max, onChange, onClear }: DateFieldProps) {
+export function DateField({ label, hint, hidesLabel, value, min, max, onChange, onClear }: DateFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const first = min ?? earliestDay()
   const last = max ?? todayHere()
@@ -34,7 +35,7 @@ export function DateField({ label, hint, value, min, max, onChange, onClear }: D
     if (Number.isFinite(day) && day >= first && day <= last && day !== value) onChange(day)
   }
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} hidesLabel={hidesLabel}>
       {(ids) => (
         <input
           {...ids}

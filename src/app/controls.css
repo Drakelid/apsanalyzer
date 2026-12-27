@@ -1,0 +1,202 @@
+/* Controls */
+
+button,
+.button {
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--fast), transform var(--fast);
+}
+
+.button.square {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  padding: 0;
+}
+
+button:hover,
+.button:hover {
+  background: var(--action-soft);
+}
+
+button:active,
+.button:active {
+  transform: scale(0.97);
+}
+
+/* A button is as wide as its text, also where the things around it fill the line. */
+.section > button,
+.section > .segments,
+.stack > button,
+.stack > .segments {
+  justify-self: start;
+}
+
+button.primary,
+.button.primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+button.primary:hover,
+.button.primary:hover {
+  filter: brightness(1.1);
+}
+
+button.danger {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+
+button.plain {
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--action);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.button[aria-disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 30rem;
+}
+
+.field > label,
+.field > span:first-child,
+legend {
+  font-weight: 600;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+input:not([type='checkbox'], [type='radio']),
+select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--ink-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+input::file-selector-button {
+  min-height: 1.75rem;
+  margin-right: var(--space-3);
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-nav {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* Marks on one meal, next to each other when they fit. */
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 0.55rem 0;
+}
+
+.check input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--action);
+}
+
+.segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.days-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* The group has a name for screen readers, and the choices must fit on one line. */
+@media (max-width: 23rem) {
+  .days-picker > span {
+    display: none;
+  }
+}
+
+.segments button {
+  min-width: 3rem;
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 0;
+}
+
+.segments button + button {
+  border-left: 1px solid var(--line);
+}
+
+.segments button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.segments button:focus-visible {
+  outline-offset: -4px;
+}
+
+.columns {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  max-width: 40rem;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--action);
+}

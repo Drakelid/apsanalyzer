@@ -6,6 +6,7 @@ import { DayCharts } from '../charts/DayCharts'
 import { RangeBar } from '../charts/RangeBar'
 import { StoppedNotice } from '../components/StoppedNotice'
 import { DateField } from '../components/DateField'
+import { NextIcon, PreviousIcon } from '../components/icons'
 import { Checkbox, LoadFailed, Loading, NoData, Screen, Section } from '../components/ui'
 import { dataChanged, useAnalysis } from '../state/analysis'
 import { db, useConnections, useFormatter } from '../state/database'
@@ -27,12 +28,27 @@ export function DayScreen({ iso }: DayScreenProps) {
   const f = useFormatter()
   const isToday = day >= todayHere()
   return (
-    <Screen title={formatLongDay(day)}>
-      <nav className="row" aria-label="Choose day">
-        <a className="button" href={pathTo('day', dayToIso(day - 1))}>Day before</a>
-        {!isToday && <a className="button" href={pathTo('day', dayToIso(day + 1))}>Day after</a>}
-        <DateField label="Go to" value={day} onChange={(next) => navigate('day', dayToIso(next))} />
-      </nav>
+    <Screen
+      title={formatLongDay(day)}
+      controls={
+        <nav className="day-nav" aria-label="Choose day">
+          <a className="button square" href={pathTo('day', dayToIso(day - 1))}>
+            <PreviousIcon /><span className="visually-hidden">Day before</span>
+          </a>
+          <DateField label="Go to" hidesLabel value={day} onChange={(next) => navigate('day', dayToIso(next))} />
+          {/* Stays in place on the last day, so that the focus on it is not lost. */}
+          <a
+            className="button square"
+            role="link"
+            href={isToday ? undefined : pathTo('day', dayToIso(day + 1))}
+            aria-disabled={isToday || undefined}
+            tabIndex={isToday ? -1 : undefined}
+          >
+            <NextIcon /><span className="visually-hidden">Day after</span>
+          </a>
+        </nav>
+      }
+    >
       {state.status === 'loading' && <Loading />}
       {state.status === 'failed' && <LoadFailed />}
       {state.status === 'ready' && <DayContent reply={state.data} f={f} />}
@@ -119,12 +135,17 @@ function DayContent({ reply, f }: DayContentProps) {
       )}
       {detail.meals.length > 0 && (
         <Section title="Meals">
+          <p className="small muted">
+            Mark a meal that did not go as usual. Meals with nausea or vomiting are left out of insights.
+          </p>
           <ul className="items">
             {detail.meals.map((m) => (
               <li key={m.time}>
                 <p><strong>{time(m.time)}</strong> {Math.round(m.grams)} g carbs{m.bolusAt !== null && `, main bolus at ${time(m.bolusAt)}`}</p>
-                <Checkbox checked={has('slowMeal', m.time)} onChange={(on) => void setTag('slowMeal', m.time, on)}>Absorbed slowly</Checkbox>
-                <Checkbox checked={has('nausea', m.time)} onChange={(on) => void setTag('nausea', m.time, on)}>Nausea or vomiting afterwards. Leaves the meal out of insights</Checkbox>
+                <div className="marks">
+                  <Checkbox checked={has('slowMeal', m.time)} onChange={(on) => void setTag('slowMeal', m.time, on)}>Absorbed slowly</Checkbox>
+                  <Checkbox checked={has('nausea', m.time)} onChange={(on) => void setTag('nausea', m.time, on)}>Nausea or vomiting</Checkbox>
+                </div>
               </li>
             ))}
           </ul>
@@ -148,9 +169,9 @@ function DayContent({ reply, f }: DayContentProps) {
       <DayTags detail={detail} minuteOf={minuteOf} tags={tags} onChange={setTag} />
       <Section title="Events">
         {events.length + smbs.length === 0 ? <p className="muted">Nothing was recorded.</p> : (
-          <ul className="items">
-            {events.map((e, i) => <li key={i}><strong>{time(e.time)}</strong> {e.text}</li>)}
-            {smbs.length > 0 && <li>{smbs.length} SMB, {formatUnits(smbs.reduce((sum, b) => sum + b.units, 0))} in total</li>}
+          <ul className="log">
+            {events.map((e, i) => <li key={i}><strong>{time(e.time)}</strong> <span>{e.text}</span></li>)}
+            {smbs.length > 0 && <li className="total">{smbs.length} SMB, {formatUnits(smbs.reduce((sum, b) => sum + b.units, 0))} in total</li>}
           </ul>
         )}
         {connections.length > 1 && (

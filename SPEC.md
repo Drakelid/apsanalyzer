@@ -413,7 +413,7 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 |---|---|
 | **Onboarding** | What the app does and does not do, unit, targets, first connection, import progress. A demo mode with synthetic data needs no account |
 | **Connections** | Add, test and manage data sources, choose the main source per data type. See section 4.6 |
-| **Overview** | TIR bar, key metrics with change from the previous period, data quality, top insights |
+| **Overview** | TIR bar, data quality, top insights, typical day, time in each range, key metrics with change from the previous period |
 | **Insight detail** | Finding, evidence chart, list of matching days or meals, limitations, dismiss, "not useful" feedback stored locally |
 | **Day view** | Glucose, IOB, COB, basal delivered against scheduled, boluses, SMBs, carbs, events |
 | **Reports** | Time in range, AGP, daily profiles, heatmap, calendar, trends, lows and highs, insulin, meals. See section 7.1 |
@@ -422,6 +422,7 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 | **Settings** | Unit, targets, meal periods, backup and restore, delete all data. The PDF report has its own screen under More |
 
 - Periods are 7, 14, 30 and 90 days, or custom. The default is 14.
+- Overview, Reports, Day, Compare and More are always one tap away: at the bottom on phones, at the top on wide screens. Every other screen has a link back at its top, because an app on the home screen of an iPhone has no back button. Going back returns to the same place on the page.
 - There are no notifications in version 1. A weekly summary is shown the first time the app is opened each week.
 - The app name, icon and browser tab title contain no health information and never mention pregnancy.
 - Design for phones first, from 360 px wide, and also support computers.
