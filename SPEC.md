@@ -107,9 +107,9 @@ AAPS keeps its database in private storage. Its documentation says the database 
 | Detail | Required handling |
 |---|---|
 | AAPS uploads SMBs as `Correction Bolus` and all other boluses as `Meal Bolus` | Classify by the `type` field, never by `eventType` alone. Otherwise every SMB looks like a manual correction |
-| Percentage temp basals carry a converted absolute value in `rate` | Use `rate` in U/h and keep `percent` for display |
+| Percentage temp basals carry a converted absolute value in `rate` | Use `rate` in U/h. `percent` is not kept |
 | Open-ended loop disabling is uploaded with a 10-year duration, with `originalDuration: 0` | Treat as open-ended, and end it at the next running mode record |
-| Boluses can carry an insulin configuration (`iCfg`), including concentration | Store it. Confirm units with a non-U100 fixture before relying on totals |
+| Boluses can carry an insulin configuration (`iCfg`), including concentration | Keep the concentration, and warn when it is not U100. Confirm units with a non-U100 fixture before relying on totals |
 | A bolus can be flagged `isBasalInsulin` | Count as basal in the basal/bolus split |
 | Records carry `utcOffset` | Use it for local time of day, so travel and daylight saving changes do not shift patterns |
 | Two uploaders can send the same glucose reading | Keep one source per time slot and let the user choose the preferred one |
@@ -185,6 +185,15 @@ Some sources cannot safely be called from a browser, because they need a secret 
 - It requires sign-in and HTTPS, only answers requests from the app's own address, and only contacts a fixed list of services. It must not work as an open proxy.
 - It is read-only towards every service.
 - Before building each connector, check the service's terms and access rules. Dexcom and Tidepool may require registration or approval. LibreLinkUp has no official interface, so mark it "unofficial, may stop working".
+- Access rules, checked on the services' public pages on 2026-12-27:
+
+  | Service | What is needed | Consequence |
+  |---|---|---|
+  | Dexcom | Registration gives test data only. Real data needs an application for [Limited Access](https://developer.dexcom.com/docs/dexcom/scopes-access), which individuals can send and Dexcom may refuse. At most 5 users, and a client secret | The person who runs the server must apply first. Glucose arrives [3 hours late](https://developer.dexcom.com/docs/dexcomv3/endpoint-overview) outside the United States, 1 hour inside |
+  | Tidepool | OAuth. The [public pages](https://dev-docs.tidepool.org/docs/partner-integration) describe agreements with partners, and no way for a person to register | Ask Tidepool before building anything |
+  | LibreLinkUp | No official interface. The licence terms linked from its site have not been read | Read the terms first. Do not build it if they forbid other apps |
+
+  None of these can be used without an answer from the service. AAPS already sends its glucose data to Nightscout, so they mainly help people without Nightscout.
 - Background sync and notifications could be added here later. That would mean storing health data on the server, so it needs its own privacy decision.
 
 ## 5. Metrics
@@ -216,7 +225,7 @@ Glucose is stored in mg/dL and shown in the user's unit (mmol/L = mg/dL ÷ 18.01
 | **Older or high-risk adult** | 70–180 mg/dL, > 50% | < 70 mg/dL, < 1% | No separate goal | > 250 mg/dL, < 10% |
 | **Custom** | Agreed with the care team | | | |
 
-Target profiles have start and end dates. Each day is judged by the profile active on that day. A period that crosses a change is split and never merged into one percentage.
+Each target profile applies from a start date until the next one starts. Each day is judged by the profile active on that day. A pregnancy overrides it for as long as the pregnancy lasts. A period that crosses a change is split and never merged into one percentage.
 
 In this document, *lower limit* and *upper limit* mean the in-range limits of the active profile. The 54 mg/dL limit is the same in all profiles.
 
@@ -224,7 +233,7 @@ In this document, *lower limit* and *upper limit* mean the in-range limits of th
 
 **Calculation rules**
 
-- Weight each reading by the time it covers, up to a maximum of 16 minutes. CGMs report at different intervals, so counting readings gives wrong percentages when sources are mixed. The maximum lets sensors that report every 15 minutes reach full coverage.
+- Weight each reading by the time it covers. CGMs report at different intervals, so counting readings gives wrong percentages when sources are mixed. The maximum is 10 minutes, or 16 minutes where readings come about every 15 minutes, so that slower sensors also reach full coverage. This is judged from the typical interval of the data, and from the intervals just before and after a reading, because a period can hold data from two kinds of sensor.
 - Do not fill longer gaps. They count as missing data.
 - Coverage is covered time ÷ total time. Mark period metrics as unreliable below 70% coverage or 14 days, but still show them.
 - A low episode starts after 15 minutes below the lower limit and ends after 15 minutes at or above it.
@@ -246,7 +255,7 @@ In this document, *lower limit* and *upper limit* mean the in-range limits of th
 
 ### 6.2 Catalogue
 
-These thresholds are starting points chosen for this spec, not clinical standards. Keep them in one configuration file and tune them on real data in milestone 3. The default window is the last 14 days.
+These thresholds are starting points chosen for this spec, not clinical standards. The thresholds in this table are kept in one configuration file, to be tuned on real data in milestone 3. Limits that belong to a definition, such as what counts as a meal, stay beside the code that uses them. The default window is the last 14 days.
 
 | ID | Insight | Trigger |
 |---|---|---|
@@ -267,7 +276,7 @@ These thresholds are starting points chosen for this spec, not clinical standard
 | C1 | Effect of a profile change | At least 7 usable days on each side of the change |
 | O1 | Loop running less than expected | Closed loop below 90% of the time, or at least 7 status gaps of 30 minutes or more. Time after the newest synced record does not count |
 | E1 | Lows after exercise | A low within 12 hours of at least 30% of recorded exercise sessions, and at least 3 times |
-| P1 | Improvement | A main metric improved against the previous period, with no increase in lows |
+| P1 | Improvement | Time in range at least 3 percentage points higher than in the 14 days before, with at least 10 usable days in each period and no increase in time below range |
 
 **Definitions**
 
@@ -284,6 +293,8 @@ Comparisons (H3, S1, C1, P1) use a bootstrap that resamples whole days, meals or
 - **High:** the trigger is met, the pattern appears in both halves of the window, and coverage is at least 85%.
 - **Medium:** the trigger is met, with coverage of at least 70%.
 - **Below that:** not shown.
+
+Four rules do not rest on a pattern in the 14-day window, so they are judged in their own way. T1 needs 85% coverage for High. S1 needs twice the minimum number of sites. C1 needs 10 usable days on each side, and is never above Medium in pregnancy. N1 is always High, because it is only shown when the insulin records are complete.
 
 Rank safety first: N1, then lows (including M2), loop operation, highs, settings evidence, and improvements. Within a group, sort by time affected. If a low insight covers the whole block of a high insight, show them as one insight about variability. A dismissed insight stays hidden for 14 days unless it gets clearly worse.
 
@@ -304,8 +315,8 @@ The app may name the setting to review. It must not state a direction or an amou
 ### 6.5 Data caveats to surface
 
 - **Possible compression low:** a low of at most 60 minutes that starts between 22:00 and 07:00, falls and recovers by at least 20 mg/dL within 20 minutes on each side, and has at most 0.5 U of active insulin where the loop reports it. Flag it and let the user exclude it, but do not remove it automatically.
-- **Missing carb entries:** if H4 triggers, lower the confidence of meal and settings insights.
-- **Mixed settings:** if the profile changed during the window, say so on affected insights.
+- **Missing carb entries:** if H4 triggers, L2, H2, H3, M1, M2, B1 and B2 are never above Medium, and say why.
+- **Mixed settings:** if the profile changed during the window, say so on the insights. C1, N1, O1, S1 and P1 are left out, because they do not judge the settings of the window as a whole.
 - **Changes the app cannot see:** some AAPS settings may not reach Nightscout. C1 always lists what the app could not check.
 
 ### 6.6 Pregnancy mode
@@ -363,9 +374,9 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 
 - **Longer windows.** Meal, low and fasting rules use the absorption window. A late dinner may therefore remove much of the night from B1 and B2. That is intended, since food still being absorbed looks like a wrong basal rate.
 - **Meals that overlap.** With a 6-hour window, few daytime meals are clean. For the rest, show results only up to the next meal, labelled "until next meal", and do not use them in rules.
-- **Late rises.** A rise inside an earlier meal's window is described as possible late absorption, not as an unannounced meal.
+- **Late rises.** A rise inside an earlier meal's window never counts as an unannounced meal. If such rises are common, M1 describes them as possible slow absorption.
 - **Separate groups.** Slow and ordinary meals are never averaged together. H2 reports time to peak and the late rise as well as peak height.
-- **Loop activity.** Show COB as reported by the loop beside the glucose curve. If COB reaches zero while glucose is still rising in several meals, point it out. AAPS uses a minimum assumed absorption when it cannot see absorption in the glucose data, so its COB can be wrong in these cases.
+- **Loop activity.** Show COB as reported by the loop beside the glucose curve. If COB reaches zero and glucose then rises by at least 20 mg/dL more, in at least 3 meals, M1 and H2 point it out. AAPS uses a minimum assumed absorption when it cannot see absorption in the glucose data, so its COB can be wrong in these cases.
 
 **Safety**
 
@@ -394,8 +405,8 @@ Slow stomach emptying (gastroparesis), some medicines such as GLP-1 drugs, illne
 - The app name, icon and browser tab title contain no health information and never mention pregnancy.
 - Design for phones first, from 360 px wide, and also support computers.
 - Support screen readers (TalkBack and VoiceOver), large text and dark mode, and meet WCAG 2.2 level AA. Never use colour alone to show a glucose range. In the heatmap, triangles point down for lows and up for highs. Every chart has a text summary.
-- English first, with all text in resource files for translation.
-- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (metrics, AGP, data quality), then insights and daily graphs. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used, and leaves out patterns that would reveal the context (N1, M1, M2 and slow meals in H2). The screen says how many were left out. The PDF always prints in light colours.
+- English first. Insight texts, names and explanations are kept in `src/app/text`. Headings and labels are still written in the screens, and must be moved out before the app is translated.
+- The PDF is made with the browser's own print function and a print layout, so no data is sent to a server. It has one summary page (time in range, statistics, data quality, AGP), then insights and daily graphs. It states when the newest glucose value was recorded, and that changes should be discussed with the care team. Name and date of birth are optional and never stored. Before export, the user chooses whether to include pregnancy and other health context. If it is left out, the PDF still states which target ranges were used, and leaves out patterns that would reveal the context (N1, M1, M2 and slow meals in H2). The screen says how many were left out. The PDF always prints in light colours.
 
 ### 7.1 Standard reports
 
@@ -437,7 +448,7 @@ All reports share one period selector, use the active target profile, show data 
 - Two profiles can be overlaid in Compare, for example before and after a profile change. Only medians and 25–75% bands are drawn in that view.
 - If targets changed during the period, draw a separate AGP for each part.
 
-**PDF summary page:** statistics, time-in-range bar, AGP and daily profiles, in that order, similar to the standard AGP report that care teams know.
+**PDF:** time-in-range bar, statistics and AGP on the first page, then patterns and daily profiles, similar to the standard AGP report that care teams know.
 
 ## 8. Architecture
 
@@ -506,7 +517,7 @@ IndexedDB stores: `connections`, `syncStates`, `glucose`, `treatments`, `status`
 
 **The browser can delete this data,** for example when storage is low, when the user clears browsing data, or after a period without use in Safari.
 
-- Ask for persistent storage with `navigator.storage.persist()`, and recommend adding the app to the home screen.
+- Ask for persistent storage with `navigator.storage.persist()`, and recommend adding the app to the home screen. On an iPhone this should be done before the first connection, because an app on the home screen does not share its data with Safari.
 - Data from Nightscout can be imported again. Connections, targets, health context, tags and dismissed insights exist only in the browser and cannot.
 - Offer a backup file with that local information, protected by a password, and remind the user when it is out of date. Tokens are included only if the user chooses it.
 - If the database is found empty after earlier use, explain what happened and offer restore and import.
@@ -600,7 +611,7 @@ Coverage: at least 90% for `src/analysis` and 80% overall. Never commit real hea
 | 3 | Yes | Review thresholds on at least 30 days of real data |
 | 4 | Yes | Review of a real clinic report |
 | 5 | Yes, turned off | Clinical review. Until then the mode is left out of the app |
-| 6 | No | Choice of sources, their terms and registration |
+| 6 | No | Waits for a choice of source and access from that service, see section 4.7 |
 | 7 | Yes | Try with real exercise records |
 
 Speed on a mid-range phone and use with TalkBack and VoiceOver have not been tested either.

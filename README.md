@@ -47,6 +47,7 @@ pnpm dev        # http://localhost:5173
 | `pnpm test` | Unit and integration tests |
 | `pnpm coverage` | The same tests, with coverage limits |
 | `pnpm e2e` | Builds the app and tests it in Chromium and WebKit. Run `pnpm exec playwright install chromium webkit` once first |
+| `docker compose up -d --build` | Serves the app with HTTPS on a server. See [docs/hosting.md](docs/hosting.md) |
 | `pnpm icons` | Makes the PNG icons from `public/icon.svg` |
 
 ```
@@ -54,6 +55,7 @@ src/analysis   Metrics, event detection and insight rules. Pure functions, no br
 src/data       Connectors, file import, storage in IndexedDB, sync, backup
 src/app        Screens, charts, texts and the analysis worker
 e2e            Browser tests against demo data and a mock Nightscout
+deploy         Web server settings for the Docker image
 ```
 
 The thresholds for all insights are in [src/analysis/rules/config.ts](src/analysis/rules/config.ts).

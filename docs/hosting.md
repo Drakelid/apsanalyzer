@@ -8,6 +8,20 @@ You need:
 - a domain or subdomain used only for this app, for example `aps.example.com`. Everything on the same address shares browser storage, so another site there could read the app's data.
 - a Nightscout site with HTTPS, version 15.0.9 or later.
 
+## The short way: Docker
+
+On a server with Docker, where ports 80 and 443 are free and the domain name already points to the server:
+
+```sh
+git clone https://github.com/Drakelid/apsanalyzer.git
+cd apsanalyzer
+SITE_ADDRESS=aps.example.com docker compose up -d --build
+```
+
+This builds the app and serves it with Caddy, which gets and renews the HTTPS certificate and sets all the headers in step 2. Continue with step 3. To update, run `git pull` and the last command again.
+
+If another web server already uses those ports, build the app as in step 1 and let that server deliver the files.
+
 ## 1. Build the app
 
 ```sh
@@ -29,7 +43,7 @@ The build already contains a Content Security Policy. Some protections can only 
 | `Strict-Transport-Security` | `max-age=31536000` | The browser always uses HTTPS |
 | `Cache-Control` for `index.html` and `sw.js` | `no-cache` | Updates are found. Files in `assets/` have a new name for each version and can be cached for a year |
 
-Example for nginx:
+[deploy/Caddyfile](../deploy/Caddyfile) does all of this for Caddy. Example for nginx:
 
 ```nginx
 server {
